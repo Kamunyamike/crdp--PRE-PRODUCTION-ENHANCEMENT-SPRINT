@@ -1,0 +1,14 @@
+{
+  "client_information@1": {
+    "file": "client_information_v1.yaml",
+    "checksum": "28193858d73cae4a475495eb930033f24ed21c9f72dd8a19f275b69a3cd8a665"
+  },
+  "custom_project@1": {
+    "file": "custom_project_v1.yaml",
+    "checksum": "9692d343a5970be950e13282105fcc57021eec031ae03e1d8a9155463e35053c"
+  },
+  "inventory_pos@1": {
+    "file": "inventory_pos_v1.yaml",
+    "checksum": "f4ce9067c837a0e955b1b358cb75924b326de2e46b7a28f664c3671e0608b44f"
+  }
+}

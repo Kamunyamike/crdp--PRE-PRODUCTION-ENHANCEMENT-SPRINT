@@ -1,0 +1,115 @@
+# General-purpose discovery questionnaire. Used for every project type that does not yet have a
+# dedicated questionnaire (see catalog.yaml → fallback_questionnaire).
+
+questionnaire:
+  key: custom_project
+  version: 1
+  title: Custom Software Project
+  project_type: custom_software
+  description: General discovery questions. A dedicated questionnaire for your project type is coming soon.
+
+sections:
+  - id: overview
+    title: "1. Project Overview"
+    questions:
+      - id: project_summary
+        type: textarea
+        label: Describe the system you need
+        required: true
+        validation: {min_length: 20}
+
+      - id: target_users
+        type: checkbox
+        label: Who will use it?
+        required: true
+        options: [Staff, Managers, Customers, Suppliers / Partners, Students, Patients, Public, Other]
+        allow_other: true
+
+      - id: platforms
+        type: checkbox
+        label: Platforms
+        required: true
+        options: [Web, Android, iOS, Desktop, Not Sure]
+
+      - id: existing_system
+        type: radio
+        label: Do you use any system for this today?
+        required: true
+        options: [No, Spreadsheets / Paper, Existing Software]
+
+      - id: existing_system_details
+        type: textarea
+        label: What do you use today, and what is wrong with it?
+        depends_on: {question: existing_system, operator: not_equals, value: No}
+
+  - id: scope
+    title: "2. Features & Scope"
+    questions:
+      - id: core_features
+        type: textarea
+        label: List the must-have features
+        required: true
+
+      - id: user_roles
+        type: textarea
+        label: User roles and what each can do
+
+      - id: expected_users
+        type: number
+        label: Expected number of users in year one
+        validation: {min: 1, integer: true}
+
+      - id: integrations
+        type: checkbox
+        label: Integrations
+        options: [M-Pesa, Card Payments, Email, SMS, WhatsApp, Accounting Software, Existing Database, None, Other]
+        exclusive_options: [None]
+        allow_other: true
+
+      - id: offline_needed
+        type: radio
+        label: Must it work offline?
+        options: [Not Required, Nice To Have, Important, Critical]
+
+  - id: constraints
+    title: "3. Constraints"
+    questions:
+      - id: compliance
+        type: checkbox
+        label: Compliance requirements
+        options: [Kenya Data Protection Act, GDPR, HIPAA, KRA eTIMS, PCI-DSS, None, Not Sure]
+        exclusive_options: [None]
+
+      - id: hosting
+        type: selectbox
+        label: Hosting preference
+        options: [Cloud, On-Premise, No Preference]
+
+      - id: target_launch_date
+        type: date
+        label: Target Launch Date
+        validation: {future_only: true}
+
+      - id: budget_range
+        type: radio
+        label: Budget Range
+        required: true
+        options: [Under $500, "$500-$2,000", "$2,000-$5,000", "$5,000-$20,000", Above $20,000]
+
+  - id: priorities
+    title: "4. Priorities"
+    questions:
+      - id: project_drivers
+        type: ranking
+        label: Rank what matters most
+        options: [Low Cost, Fast Launch, Ease Of Use, Scalability, Security]
+
+      - id: success_criteria
+        type: textarea
+        label: How will you know the project succeeded?
+        required: true
+
+      - id: supporting_documents
+        type: file_upload
+        label: Supporting documents (optional)
+        validation: {allowed_extensions: [pdf, docx, xlsx, csv, png, jpg, jpeg], max_size_mb: 10, max_files: 5}

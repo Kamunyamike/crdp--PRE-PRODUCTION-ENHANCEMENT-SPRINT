@@ -1,0 +1,50 @@
+# Project-type catalog: what clients choose in Step 2.
+# Each entry points to a questionnaire file in this folder. Entries without `questionnaire`
+# use `fallback_questionnaire` until a dedicated questionnaire is written.
+# Adding a project type or questionnaire requires NO Python changes.
+
+client_information: client_information_v1.yaml
+fallback_questionnaire: custom_project_v1.yaml
+
+project_types:
+  - key: inventory_pos
+    label: Inventory & POS Management System
+    icon: "🧾"
+    description: Stock, purchasing, sales/POS, returns, reporting and offline selling.
+    questionnaire: inventory_pos_v1.yaml
+
+  - key: school_platform
+    label: School Platform
+    icon: "🏫"
+    description: Admissions, fees, academics, timetables, parent communication.
+    # questionnaire: school_platform_v1.yaml   # add when written
+
+  - key: ai_application
+    label: AI Application
+    icon: "🤖"
+    description: Assistants, document processing, prediction and automation.
+
+  - key: healthcare
+    label: Healthcare System
+    icon: "🏥"
+    description: Patients, appointments, records, billing and pharmacy.
+
+  - key: ecommerce
+    label: E-Commerce Platform
+    icon: "🛒"
+    description: Online store, catalogue, checkout, payments and delivery.
+
+  - key: mobile_app
+    label: Mobile Application
+    icon: "📱"
+    description: Android / iOS apps for customers or staff.
+
+  - key: data_analytics
+    label: Data Analytics Platform
+    icon: "📊"
+    description: Dashboards, data pipelines, reporting and BI.
+
+  - key: custom_software
+    label: Custom Software
+    icon: "🧩"
+    description: Anything else — tell us what you need.

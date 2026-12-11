@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+primaryColor = "#1F3A5F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6FA"
+textColor = "#111827"
+
+[server]
+# Per-file limit for the browser upload widget (MB). Questionnaire YAML may set lower limits.
+maxUploadSize = 25
+enableXsrfProtection = true
+
+[client]
+# Don't show Python tracebacks to clients; errors are logged server-side instead.
+showErrorDetails = false
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,556 @@
+# Inventory & POS Management System — discovery questionnaire, version 1.
+# Versions are immutable once used by a submission: change anything → copy to
+# inventory_pos_v2.yaml, bump `version`, and point catalog.yaml at the new file.
+# Unquoted Yes/No are safe here: the CRDP loader keeps them as strings.
+
+questionnaire:
+  key: inventory_pos
+  version: 1
+  title: Inventory & POS Management System
+  project_type: inventory_pos
+  description: >
+    Help us understand how your business buys, stocks and sells products so we can scope the
+    right system. Questions adapt to your answers; most take a single click.
+
+sections:
+  # ------------------------------------------------------------------ A
+  - id: products_inventory
+    title: "A. Products & Inventory"
+    questions:
+      - id: product_types
+        type: checkbox
+        label: Product Types
+        required: true
+        options: [Beauty, Health, Cosmetics, Supplements, Other]
+        allow_other: true
+
+      - id: product_tracking
+        type: checkbox
+        label: Version 1 Product Tracking Requirements
+        help: Choose every kind of tracking you need from day one.
+        required: true
+        options: [Expiry Tracking, Batch Tracking, Serial Number Tracking, None]
+        exclusive_options: [None]
+        tags: [complexity:tracking]
+
+      - id: product_variations
+        type: radio
+        label: Product Variations
+        help: e.g. the same lotion in 100 ml and 250 ml, or several shades of one lipstick.
+        required: true
+        options: [Yes, No]
+
+      - id: variation_attributes
+        type: checkbox
+        label: Which attributes vary?
+        depends_on: {question: product_variations, operator: equals, value: Yes}
+        options: [Size, Colour / Shade, Scent / Flavour, Pack Size, Other]
+        allow_other: true
+
+      - id: barcode_requirements
+        type: radio
+        label: Barcode Requirements
+        required: true
+        options: [None, Scan Existing, Generate, Scan & Generate]
+
+      - id: stock_cost_method
+        type: radio
+        label: Stock Cost Calculation
+        help: How should the system value stock when purchase prices change?
+        required: true
+        options: [Use Latest Purchase Cost, Use Average Purchase Cost, Not Sure]
+
+      - id: product_bundles
+        type: radio
+        label: Product Bundles
+        help: Selling several products together as one item (e.g. gift sets).
+        required: true
+        options: [Yes, No]
+
+      - id: track_stock_by_location
+        type: radio
+        label: Track Stock By Location
+        help: Shelves, stores or branches.
+        required: true
+        options: [Yes, No]
+
+      - id: product_units
+        type: checkbox
+        label: Product Units
+        required: true
+        options: [Pieces, Bottles, Boxes, Packs, Kilograms, Litres, Custom]
+        allow_other: true
+        other_option: Custom
+
+      - id: products_notes
+        type: textarea
+        label: Anything else about your products?
+        placeholder: Approximate number of products, special handling, etc.
+
+  # ------------------------------------------------------------------ B
+  - id: purchasing_suppliers
+    title: "B. Purchasing & Suppliers"
+    questions:
+      - id: supplier_purchase_model
+        type: checkbox
+        label: Supplier Purchase Model
+        help: Select all that apply.
+        required: true
+        options: [Immediate Payment, Cash / M-Pesa, Supplier Credit]
+
+      - id: track_supplier_balances
+        type: radio
+        label: Track Supplier Balances
+        depends_on: {question: supplier_purchase_model, operator: contains, value: Supplier Credit}
+        required: true
+        options: [Yes, No]
+
+      - id: supplier_invoice_uploads
+        type: radio
+        label: Supplier Invoice Uploads
+        required: true
+        options: [Yes, No]
+
+      - id: purchase_approval_required
+        type: radio
+        label: Purchase Approval Required
+        required: true
+        options: [Yes, No]
+
+      - id: purchase_approver
+        type: radio
+        label: Approver
+        depends_on: {question: purchase_approval_required, operator: equals, value: Yes}
+        required: true
+        options: [Owner, Manager, Both]
+
+  # ------------------------------------------------------------------ C
+  - id: sales_pos
+    title: "C. Sales & POS"
+    questions:
+      - id: payment_methods
+        type: checkbox
+        label: Payment Methods
+        required: true
+        options: [Cash, M-Pesa, Bank Transfer, Debit/Credit Card, Other]
+        allow_other: true
+
+      - id: split_payments
+        type: radio
+        label: Multiple Payment Methods Per Sale
+        help: e.g. part cash, part M-Pesa.
+        required: true
+        options: [Yes, No]
+
+      - id: customer_details_collection
+        type: radio
+        label: Customer Details Collection
+        required: true
+        options: [Not Required, Optional, Required]
+
+      - id: customer_credit_sales
+        type: radio
+        label: Customer Credit Sales
+        required: true
+        options: [Yes, No]
+
+      - id: track_customer_balances
+        type: radio
+        label: Track Customer Balances
+        depends_on: {question: customer_credit_sales, operator: equals, value: Yes}
+        required: true
+        options: [Yes, No]
+
+      - id: average_daily_sales
+        type: currency
+        label: Approximate average daily sales value
+        help: A rough figure is fine; it helps us size the system.
+        currency_from: client.primary_currency
+        validation: {min: 0}
+
+  # ------------------------------------------------------------------ D
+  - id: discounts_returns
+    title: "D. Discounts & Returns"
+    questions:
+      - id: discount_permissions
+        type: radio
+        label: Discount Permissions
+        required: true
+        options: [No Discounts, Owner Only, Owner & Manager, All Sales Staff]
+
+      - id: max_discount
+        type: radio
+        label: Maximum Discount
+        depends_on: {question: discount_permissions, operator: not_equals, value: No Discounts}
+        required: true
+        options: ["5%", "10%", "15%", "20%", Custom]
+
+      - id: max_discount_custom
+        type: number
+        label: Custom maximum discount
+        unit: "%"
+        depends_on: {question: max_discount, operator: equals, value: Custom}
+        required: true
+        validation: {min: 0, max: 100}
+
+      - id: return_policy
+        type: radio
+        label: Return Policy
+        required: true
+        options: [No Returns, Exchange Only, Refund Only, Refund & Exchange]
+
+      - id: returned_products
+        type: radio
+        label: Returned Products
+        depends_on: {question: return_policy, operator: not_equals, value: No Returns}
+        required: true
+        options: [Return To Stock, Review First]
+
+  # ------------------------------------------------------------------ E
+  - id: inventory_control
+    title: "E. Inventory Control"
+    questions:
+      - id: manual_stock_adjustments
+        type: radio
+        label: Manual Stock Adjustments
+        required: true
+        options: [Yes, No]
+
+      - id: adjustment_roles
+        type: checkbox
+        label: Who Can Adjust?
+        depends_on: {question: manual_stock_adjustments, operator: equals, value: Yes}
+        required: true
+        options: [Owner, Manager, Staff]
+
+      - id: require_adjustment_reason
+        type: radio
+        label: Require Adjustment Reason
+        depends_on: {question: manual_stock_adjustments, operator: equals, value: Yes}
+        required: true
+        options: [Yes, No]
+
+      - id: stock_counts_required
+        type: radio
+        label: Stock Counts Required
+        required: true
+        options: [Yes, No]
+
+      - id: stock_count_frequency
+        type: radio
+        label: Frequency
+        depends_on: {question: stock_counts_required, operator: equals, value: Yes}
+        required: true
+        options: [Daily, Weekly, Monthly, Quarterly]
+
+      - id: auto_reorder_alerts
+        type: radio
+        label: Automatic Reorder Alerts
+        required: true
+        options: [Yes, No]
+
+  # ------------------------------------------------------------------ F
+  - id: staff_security
+    title: "F. Staff & Security"
+    questions:
+      - id: system_users_count
+        type: number
+        label: How many staff will use the system?
+        validation: {min: 1, max: 10000, integer: true}
+
+      - id: manager_permissions
+        type: checkbox
+        label: Manager Permissions
+        options:
+          - View Buying Prices
+          - View Profit Reports
+          - Approve Purchases
+          - Approve Expenses
+          - Manage Products
+          - Manage Inventory
+          - Manage Users
+
+      - id: login_method
+        type: radio
+        label: Login Method
+        required: true
+        options: [Email, Username, Phone Number]
+
+      - id: audit_trail
+        type: checkbox
+        label: "Audit Trail — Track:"
+        required: true
+        options: [Created Records, Edited Records, Deleted Records, Approvals, User Activity, Everything]
+        exclusive_options: [Everything]
+
+      - id: data_ownership
+        type: radio
+        label: Data Ownership
+        required: true
+        options: [Business Owner, Business Owner & Consultant, Not Sure]
+
+  # ------------------------------------------------------------------ G
+  - id: tax_compliance
+    title: "G. Tax & Compliance"
+    questions:
+      - id: tax_handling
+        type: radio
+        label: Tax Handling
+        required: true
+        options: [No Tax, VAT Required, Not Sure]
+
+      - id: vat_rate
+        type: conditional_question
+        render_as: number
+        label: VAT Rate %
+        unit: "%"
+        default: 16
+        depends_on: {question: tax_handling, operator: equals, value: VAT Required}
+        required: true
+        validation: {min: 0, max: 100}
+
+      - id: receipt_content
+        type: checkbox
+        label: Receipt Content
+        required: true
+        options: [Business Name, Logo, Phone, Address, Email, KRA PIN, Return Policy, Social Media]
+
+      - id: receipt_format
+        type: radio
+        label: Receipt Format
+        required: true
+        options: [PDF, A4 Printer, Thermal Printer, Multiple Formats]
+
+      - id: receipt_formats_multiple
+        type: multiselect
+        label: Which formats?
+        depends_on: {question: receipt_format, operator: equals, value: Multiple Formats}
+        required: true
+        options: [PDF, A4 Printer, Thermal Printer]
+        validation: {min_selections: 2}
+
+  # ------------------------------------------------------------------ H
+  - id: internet_offline
+    title: "H. Internet & Offline Operations"
+    questions:
+      - id: internet_reliability
+        type: radio
+        label: Internet Reliability
+        required: true
+        options: [Reliable, Occasionally Unavailable, Frequently Unavailable, Mobile Data Only]
+
+      - id: offline_operations
+        type: radio
+        label: Offline Operations
+        required: true
+        options: [Not Required, Nice To Have, Important, Critical]
+        tags: [complexity:offline]
+
+      - id: offline_functions
+        type: checkbox
+        label: Functions Required Offline
+        depends_on: {question: offline_operations, operator: in, value: [Important, Critical]}
+        required: true
+        options: [Create Sales, Search Products, View Inventory, Customer Lookup, Print Receipts, Record Payments]
+
+      - id: auto_sync
+        type: radio
+        label: Auto Sync
+        depends_on: {question: offline_operations, operator: in, value: [Important, Critical]}
+        required: true
+        options: [Yes, No, Manager Approval]
+
+      - id: offline_stock_handling
+        type: radio
+        label: Offline Stock Handling
+        depends_on: {question: offline_operations, operator: in, value: [Important, Critical]}
+        required: true
+        options: [Automatically Sync, Review Before Sync, Not Sure]
+
+      - id: offline_receipts
+        type: radio
+        label: Offline Receipts
+        depends_on: {question: offline_operations, operator: in, value: [Important, Critical]}
+        required: true
+        options: [Yes, No]
+
+      - id: installable_app
+        type: radio
+        label: Installable Like Mobile App
+        required: true
+        options: [Yes, No]
+
+      - id: devices
+        type: checkbox
+        label: Devices
+        required: true
+        options: [Desktop, Laptop, Android Phone, Android Tablet, iPhone, iPad]
+
+  # ------------------------------------------------------------------ I
+  - id: reporting_analytics
+    title: "I. Reporting & Analytics"
+    questions:
+      - id: required_reports
+        type: checkbox
+        label: Required Reports
+        required: true
+        options: [Sales, Inventory, Profitability, Expenses, Suppliers, Customers, Employee Performance, Stock Movement]
+
+      - id: notifications
+        type: checkbox
+        label: Notifications
+        required: true
+        options: [Low Stock, Out Of Stock, Expiring Products, Daily Sales Summary, Purchases, None]
+        exclusive_options: [None]
+
+      - id: notification_channels
+        type: checkbox
+        label: Notification Channels
+        depends_on:
+          all:
+            - {question: notifications, operator: is_answered}
+            - {question: notifications, operator: not_contains, value: None}
+        required: true
+        options: [In-App, Email, SMS, WhatsApp]
+
+  # ------------------------------------------------------------------ J
+  - id: integrations
+    title: "J. Integrations"
+    questions:
+      - id: required_integrations
+        type: checkbox
+        label: Required Integrations
+        required: true
+        options: [M-Pesa, Accounting Software, E-Commerce Store, SMS Service, WhatsApp, Email Service, None]
+        exclusive_options: [None]
+
+      - id: accounting_software_name
+        type: text
+        label: Which accounting software?
+        placeholder: e.g. QuickBooks, Xero, Sage
+        depends_on: {question: required_integrations, operator: contains, value: Accounting Software}
+
+      - id: mpesa_integration_type
+        type: checkbox
+        label: How do you receive M-Pesa payments?
+        depends_on:
+          operator: multiple_conditions
+          logic: any
+          conditions:
+            - {question: payment_methods, operator: contains, value: M-Pesa}
+            - {question: required_integrations, operator: contains, value: M-Pesa}
+        options: [Till Number (Buy Goods), Paybill, Send Money to Phone, Not Sure]
+
+  # ------------------------------------------------------------------ K
+  - id: data_migration
+    title: "K. Data Migration"
+    questions:
+      - id: existing_data
+        type: checkbox
+        label: Existing Data
+        help: Data you already have and want moved into the new system.
+        required: true
+        options: [Products, Suppliers, Customers, Purchases, Sales, Expenses, None]
+        exclusive_options: [None]
+
+      - id: existing_data_formats
+        type: checkbox
+        label: "File Uploads — your existing data is in:"
+        depends_on:
+          all:
+            - {question: existing_data, operator: is_answered}
+            - {question: existing_data, operator: not_contains, value: None}
+        required: true
+        options: [CSV, Excel, PDF]
+
+      - id: sample_data_files
+        type: file_upload
+        label: Upload sample data files (optional)
+        help: A small sample is enough. CSV, Excel or PDF, up to 10 MB each.
+        depends_on: {question: existing_data_formats, operator: is_answered}
+        validation: {allowed_extensions: [csv, xlsx, xls, pdf], max_size_mb: 10, max_files: 5}
+
+      - id: files_to_store
+        type: checkbox
+        label: Files To Store In The System
+        options: [Product Images, Supplier Invoices, Expense Receipts, Customer Documents, Other]
+        allow_other: true
+
+  # ------------------------------------------------------------------ L
+  - id: future_requirements
+    title: "L. Future Requirements"
+    questions:
+      - id: future_features
+        type: checkbox
+        label: Features you may want later
+        options:
+          - Mobile App
+          - E-Commerce Store
+          - Future Branch Expansion
+          - Loyalty Program
+          - WhatsApp Notifications
+          - SMS Notifications
+          - Accounting Integrations
+          - KRA Integrations
+          - Advanced Analytics
+
+  # ------------------------------------------------------------------ M
+  - id: project_priorities
+    title: "M. Project Priorities"
+    questions:
+      - id: v1_modules
+        type: checkbox
+        label: Required Version 1 Modules
+        required: true
+        options: [Dashboard, Products, Suppliers, Customers, Purchases, Sales/POS, Inventory, Expenses, Reports, User Management]
+
+      - id: module_priorities
+        type: matrix
+        label: Priority Classification
+        help: Classify each module you selected.
+        depends_on: {question: v1_modules, operator: is_answered}
+        rows_from: v1_modules
+        columns: [Must Have, Should Have, Nice To Have]
+        required: true
+
+      - id: project_drivers
+        type: ranking
+        label: Rank what matters most for this project
+        help: Pick options in order of importance — first pick = most important.
+        options: [Low Cost, Fast Launch, Ease Of Use, Reliability Offline, Detailed Reporting]
+
+      - id: target_launch_date
+        type: date
+        label: Target Launch Date
+        required: true
+        validation: {future_only: true}
+
+      - id: budget_range
+        type: radio
+        label: Budget Range
+        required: true
+        options: [Under $500, "$500-$2,000", "$2,000-$5,000", Above $5,000]
+
+      - id: backup_expectations
+        type: radio
+        label: Backup Expectations
+        required: true
+        options: [Standard Backups, Daily Backups, Mission Critical Recovery]
+
+      - id: biggest_problem
+        type: textarea
+        label: Biggest Problem To Solve
+        required: true
+        validation: {min_length: 10, max_length: 5000}
+
+      - id: primary_goal
+        type: textarea
+        label: Primary Goal Of The System
+        required: true
+        validation: {min_length: 10, max_length: 5000}
+
+      - id: supporting_documents
+        type: file_upload
+        label: Supporting documents (optional)
+        help: Price lists, sample receipts, current reports, screenshots.
+        validation: {allowed_extensions: [pdf, docx, xlsx, xls, csv, png, jpg, jpeg], max_size_mb: 10, max_files: 5}

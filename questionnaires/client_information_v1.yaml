@@ -1,0 +1,98 @@
+questionnaire:
+  key: client_information
+  version: 1
+  title: Client Information
+  description: Tell us about your business so we can tailor the questions that follow.
+
+sections:
+  - id: client_details
+    title: Client Information
+    questions:
+      - id: business_name
+        type: text
+        label: Business Name
+        required: true
+        maps_to: business_name
+        validation: {min_length: 2, max_length: 150}
+
+      - id: contact_person
+        type: text
+        label: Contact Person
+        required: true
+        maps_to: contact_person
+        validation: {min_length: 2, max_length: 120}
+
+      - id: email
+        type: text
+        label: Email
+        required: true
+        placeholder: name@business.com
+        maps_to: contact_email
+        validation: {format: email, max_length: 254}
+
+      - id: phone
+        type: text
+        label: Phone Number
+        required: true
+        placeholder: "+254 7XX XXX XXX"
+        maps_to: contact_phone
+        validation: {format: phone}
+
+      - id: business_location
+        type: text
+        label: Business Location
+        required: true
+        placeholder: Town / area, country
+        validation: {max_length: 200}
+
+      - id: team_size
+        type: radio
+        label: Team Size
+        required: true
+        options: ["1-5", "6-20", "21-50", "50+"]
+
+      - id: business_structure
+        type: radio
+        label: Current Business Structure
+        required: true
+        options: [Single Branch, Multiple Branches]
+
+      - id: branch_count
+        type: number
+        label: How many branches do you have today?
+        depends_on: {question: business_structure, operator: equals, value: Multiple Branches}
+        required: true
+        validation: {min: 2, max: 500, integer: true}
+
+      - id: future_expansion
+        type: radio
+        label: Future Branch Expansion
+        required: true
+        options: [No Expansion Planned, May Expand Later, Multiple Branches Planned]
+
+      - id: operating_days
+        type: checkbox
+        label: Operating Days
+        options: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+
+      - id: opening_time
+        type: time
+        label: "Operating Hours — Opening Time"
+        required: true
+
+      - id: closing_time
+        type: time
+        label: "Operating Hours — Closing Time"
+        required: true
+
+      - id: primary_currency
+        type: radio
+        label: Primary Currency
+        required: true
+        options: [KES, USD, EUR, Other]
+        allow_other: true
+
+      - id: consent
+        type: checkbox
+        label: I agree that the information I provide may be stored and used to prepare a proposal for this project.
+        required: true

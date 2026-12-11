@@ -1,0 +1,28 @@
+# Submission status workflow. Transitions are enforced by crdp.services.workflow.
+initial_status: New
+
+statuses:
+  - name: New
+    color: "#2563eb"
+    transitions: [Under Review, Closed]
+  - name: Under Review
+    color: "#7c3aed"
+    transitions: [Requirements Clarification Needed, Approved For Estimation, Closed]
+  - name: Requirements Clarification Needed
+    color: "#d97706"
+    transitions: [Under Review, Closed]
+  - name: Approved For Estimation
+    color: "#0891b2"
+    transitions: [Architecture Review Complete, Requirements Clarification Needed, Closed]
+  - name: Architecture Review Complete
+    color: "#0d9488"
+    transitions: [Proposal Generated, Requirements Clarification Needed, Closed]
+  - name: Proposal Generated
+    color: "#16a34a"
+    transitions: [Closed, Under Review]
+  - name: Closed
+    color: "#6b7280"
+    transitions: [Under Review]
+
+# Statuses counted as "awaiting action" on the dashboard
+awaiting_action: [New, Requirements Clarification Needed]
