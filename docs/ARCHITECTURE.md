@@ -90,6 +90,7 @@ audit_logs (entity_type, entity_id) — polymorphic, append-only
 | `generated_reports` | Every generated export | `report_type` (`pdf`/`csv`/`xlsx`; future `analysis`, `proposal`, `estimate`), `storage_path`, `generated_by` |
 | `submission_status_history` | Workflow trail | `from_status`, `to_status`, `note`, `changed_by`, `changed_at` |
 | `audit_logs` | Business-event log | `event_type`, `entity_type`, `entity_id`, `actor`, `payload jsonb` |
+| `submission_drafts` *(v1.1)* | Save & resume | `token_hash` (unique, 64 hex chars), `payload jsonb`, `questionnaire_key`/`version`, `expires_at` |
 
 **Why answers carry label/section snapshots.** The answer row stores the label, section and type
 *as they were shown*. Exports and the admin view read only these rows, so an old submission still
@@ -270,3 +271,8 @@ which are preserved in snapshots — the hook future analyzers and estimators wi
 | D12 | `st.navigation` router with hidden nav; admin at `/admin` | Clients never see an admin link; clean URLs | Admins bookmark `/admin` |
 | D13 | Widgets always receive their value from the canonical answers dict | Streamlit drops state for widgets not rendered (other sections); avoids Session-State-API conflicts | Values flow one way: answers → widget → answers |
 | D14 | Process-wide login throttle (not per session) | Per-session counters reset on page reload | A brute-force attempt can temporarily lock real admins out (15 min default) |
+| D15 | *(v1.1)* Drafts stored server-side, keyed by SHA-256 of a random 192-bit token carried in the page URL (`?resume=`) | Streamlit can't read browser localStorage without a third-party component; the URL survives refresh and can be bookmarked or moved to another device. Hashing means a DB leak exposes no working links | The link is a bearer secret (anyone with it sees the draft); files aren't kept in drafts |
+| D16 | *(v1.1)* Drafts start only after step 1 (where consent is given) and expire after 30 days; deleted on submit | Data minimisation (Kenya DPA) | — |
+| D17 | *(v1.1)* Draft answers carry their questionnaire version; on resume after a version change, only answers whose question still exists and whose value still validates are kept | A client can never submit an option that no longer exists | The client is told how many answers need re-entering |
+| D18 | *(v1.1)* Spam protection = honeypot + in-memory per-client and global windows + DB-backed per-email daily limit; only public IPs are trusted as client identity | Lightweight, no external service, no CAPTCHA friction | In-memory windows reset on restart; behind a proxy that hides client IPs, per-client limits fall back to the session |
+| D19 | *(v1.1)* Inventory v2 *replaces* `stock_cost_method` and `vat_rate` (new IDs) rather than editing them | Options changed meaning; new IDs keep cross-version analytics honest | Analysts compare `stock_cost_method` (v1) with `inventory_costing_method` (v2) explicitly |

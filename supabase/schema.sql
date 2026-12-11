@@ -54,6 +54,7 @@ create index if not exists submissions_status_idx        on submissions (status)
 create index if not exists submissions_project_type_idx  on submissions (project_type);
 create index if not exists submissions_submitted_at_idx  on submissions (submitted_at desc);
 create index if not exists submissions_business_name_idx on submissions (lower(business_name));
+create index if not exists submissions_contact_email_idx on submissions (contact_email, submitted_at desc);
 
 drop trigger if exists submissions_touch on submissions;
 create trigger submissions_touch before update on submissions
@@ -132,6 +133,23 @@ create table if not exists audit_logs (
 );
 create index if not exists audit_logs_entity_idx  on audit_logs (entity_type, entity_id);
 create index if not exists audit_logs_created_idx on audit_logs (created_at desc);
+
+-- ----------------------------------------------------------------------------- submission_drafts
+-- Save & resume (added in v1.1). A client's in-progress answers, keyed by the SHA-256 hash of the
+-- random resume token held only in the client's browser URL. Rows expire (default 30 days) and
+-- are deleted when the submission is made.
+create table if not exists submission_drafts (
+  id                     uuid primary key default gen_random_uuid(),
+  token_hash             text        not null unique check (length(token_hash) = 64),
+  project_type           text,
+  questionnaire_key      text,
+  questionnaire_version  integer,
+  payload                jsonb       not null,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now(),
+  expires_at             timestamptz not null
+);
+create index if not exists submission_drafts_expires_idx on submission_drafts (expires_at);
 
 -- ----------------------------------------------------------------------------- RPC: atomic submission
 -- Inserts submission + answers + initial status in ONE transaction. Idempotent on idempotency_key.
@@ -229,6 +247,7 @@ alter table uploaded_files             enable row level security;
 alter table generated_reports          enable row level security;
 alter table submission_status_history  enable row level security;
 alter table audit_logs                 enable row level security;
+alter table submission_drafts          enable row level security;
 
 revoke all on function crdp_create_submission(jsonb) from public, anon, authenticated;
 revoke all on function crdp_change_status(uuid, text, text, text, text) from public, anon, authenticated;

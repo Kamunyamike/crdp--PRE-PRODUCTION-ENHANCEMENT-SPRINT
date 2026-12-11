@@ -7,7 +7,7 @@ Time needed: about 20 minutes.
 1. Create a project at <https://supabase.com> (choose the region closest to your clients — e.g.
    `eu-central-1` or `ap-south-1` for East Africa).
 2. **SQL Editor → New query** → paste all of [`supabase/schema.sql`](../supabase/schema.sql) → **Run**.
-   This creates the 7 tables, indexes, the two RPC functions, RLS, the `submission_summary` view, and the
+   This creates the 8 tables (incl. `submission_drafts`, added in v1.1), indexes, the two RPC functions, RLS, the `submission_summary` view, and the
    private `crdp-files` storage bucket. It is safe to re-run.
 3. Check **Storage**: a private bucket named `crdp-files` exists. (If your project restricts SQL access
    to `storage.buckets`, create it manually: *New bucket → name `crdp-files` → Public OFF*.)
@@ -62,6 +62,10 @@ URLs:
 | Clients | `https://<your-app>.streamlit.app/` |
 | Admins | `https://<your-app>.streamlit.app/admin` (not linked from the portal) |
 
+> **Upgrading from v1.0?** Re-run the whole `schema.sql`. It is idempotent: it adds
+> `submission_drafts` and one index and changes nothing else (verified by applying v1.0 then v1.1 on
+> PostgreSQL 16).
+
 ## 5. Smoke test after deploy
 
 1. Open `/admin`, sign in → **System** tab shows `supabase — ✅ Supabase reachable` and all
@@ -70,7 +74,14 @@ URLs:
    confirmation screen.
 3. In `/admin` → **Submissions**, select it: answers, file (opens via signed URL), status history
    (`New`), and reports are present. Move it to *Under Review* and back to *Closed*.
-4. In Supabase → Table Editor, confirm rows in `submissions`, `submission_answers`, `uploaded_files`,
+4. **Save & resume:** start a new submission, pass the first screen, answer a question, then
+   **refresh the browser**: you should see "Welcome back! Your saved answers have been restored."
+   and the address should contain `?resume=…`. Row present in `submission_drafts`; it disappears
+   after you submit.
+5. **Spam settings:** `/admin` → **System** shows which throttling key source the app sees. If it
+   says "browser session", Streamlit Cloud isn't exposing a public client IP; per-email and overall
+   limits still apply.
+6. In Supabase → Table Editor, confirm rows in `submissions`, `submission_answers`, `uploaded_files`,
    `generated_reports`, `submission_status_history`, `audit_logs`.
 
 ## 6. Operations

@@ -4,10 +4,11 @@ A production-ready Streamlit + Supabase portal for gathering software requiremen
 clients before development begins — and the foundation of a reusable requirements-engineering
 platform.
 
-**Version 1** ships a fully dynamic questionnaire engine, the complete **Inventory & POS**
-questionnaire (sections A–M), a general questionnaire for all other project types, conditional
-logic, file uploads, PDF/Excel/CSV reports, questionnaire versioning, and an admin dashboard with a
-status workflow.
+**Version 1.1** ships a fully dynamic questionnaire engine, the **Inventory & POS** questionnaire
+(**v2**, sections A–M; v1 retained so earlier submissions stay readable), a general questionnaire
+for all other project types, conditional logic, file uploads, PDF/Excel/CSV reports, questionnaire
+versioning, **automatic draft saving with a private resume link**, **spam protection** (honeypot +
+submission throttling), and an admin dashboard with a status workflow.
 
 | | |
 |---|---|
@@ -21,7 +22,7 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -r requirements-dev.txt
 cp .env.example .env            # local SQLite + admin password "change-me-locally"
 streamlit run app.py            # portal: http://localhost:8501   admin: http://localhost:8501/admin
-pytest -q                       # 76 tests: engine, services, exports, end-to-end UI
+pytest -q                       # 104 tests: engine, services, exports, drafts, spam, end-to-end UI
 ```
 
 For production (Supabase + Streamlit Cloud) follow **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
@@ -39,6 +40,10 @@ For production (Supabase + Streamlit Cloud) follow **[docs/DEPLOYMENT.md](docs/D
 * **Flexible schema.** One `submission_answers` row per answer (`jsonb` value + text rendering) —
   no column per question.
 * **Atomic, idempotent submissions** via a Postgres function; double-clicks can't duplicate.
+* **Save & resume.** After the first screen, answers save automatically; the page address carries a
+  private resume key (only its SHA-256 hash is stored), so a refresh or a bookmarked link continues
+  the draft. Drafts started on an older questionnaire version migrate safely on resume.
+* **Spam protection.** Hidden honeypot field; limits per client (public IP), per email and app-wide.
 * **Extension seams** for the AI analyzer, proposal generator, cost estimator, architecture
   recommender, risk scorer and questionnaire builder — interfaces and event hooks only, not
   implemented in V1.
@@ -68,6 +73,8 @@ crdp/
 │   │   ├── submission_service.py  #   validate → upload → atomic insert → reports → audit
 │   │   ├── workflow.py            #   status workflow (config/workflow.yaml)
 │   │   ├── auth.py                #   password check, session timeout, login throttle
+│   │   ├── drafts.py              #   save & resume (hashed tokens, version migration)
+│   │   ├── throttle.py            #   submission throttling
 │   │   └── events.py              #   domain event bus (extension hook)
 │   ├── exports/                   # CSV, Excel, PDF from stored snapshots
 │   ├── extensions/                # future-feature interfaces + registry (not implemented)
@@ -79,7 +86,8 @@ crdp/
 ├── questionnaires/
 │   ├── catalog.yaml               # project types → questionnaire files
 │   ├── client_information_v1.yaml
-│   ├── inventory_pos_v1.yaml      # complete Inventory & POS questionnaire (A–M)
+│   ├── inventory_pos_v1.yaml      # Inventory & POS v1 (kept: older submissions/drafts)
+│   ├── inventory_pos_v2.yaml      # Inventory & POS v2 (current): costing, timezone, VAT, discount limits
 │   ├── custom_project_v1.yaml     # fallback for project types without a dedicated file
 │   └── versions.lock.json         # checksums of released versions
 ├── config/workflow.yaml           # statuses + allowed transitions
@@ -116,6 +124,8 @@ All settings come from Streamlit Secrets (production) or environment / `.env` (l
 | `ADMIN_SESSION_TIMEOUT_MINUTES` | 30 | idle timeout |
 | `ADMIN_MAX_FAILED_ATTEMPTS` / `ADMIN_LOCKOUT_MINUTES` | 5 / 15 | brute-force protection |
 | `MAX_UPLOAD_MB` | 10 | per file (YAML can set lower) |
+| `DRAFT_RETENTION_DAYS` | 30 | unfinished drafts are deleted after this |
+| `THROTTLE_PER_CLIENT_PER_HOUR` / `THROTTLE_PER_EMAIL_PER_DAY` / `THROTTLE_GLOBAL_PER_HOUR` | 3 / 3 / 30 | spam limits |
 | `ORG_NAME`, `ORG_CONTACT` | — | branding on reports |
 
 ## Security summary
@@ -134,3 +144,4 @@ tracebacks hidden from clients and logged server-side.
 * [Deployment guide](docs/DEPLOYMENT.md)
 * [Testing guide](docs/TESTING.md)
 * **[Design Review Pack & Production Readiness Audit](docs/review/DESIGN_REVIEW_PACK.md)**: verdict, risk register, must-fix list
+* **[v1.1 Enhancement Pass & updated readiness score](docs/review/ENHANCEMENT_PASS_v1.1.md)**

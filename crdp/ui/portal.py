@@ -1,6 +1,9 @@
 """Client portal wizard: Client Info → Project Type → Questionnaire → Review → Submit → Reports."""
 from __future__ import annotations
 
+import hashlib
+import json
+import time
 from html import escape
 from typing import Any
 
@@ -18,9 +21,20 @@ from ..engine import (
     visibility_map,
     visible_sections,
 )
-from ..services import DraftSubmission, RepositoryError, SubmissionValidationError
+from ..logging_config import get_logger
+from ..services import (
+    DraftState,
+    DraftSubmission,
+    RepositoryError,
+    SpamRejected,
+    SubmissionThrottled,
+    SubmissionValidationError,
+)
+from ..services.drafts import TOKEN_PARAM, encode_answers, new_token
 from ..services.submission_service import _currency_context
-from .common import portal_state, reset_portal, session_id
+from .common import client_identity, get_container, portal_state, reset_portal, session_id
+
+log = get_logger("portal")
 from .widgets import RenderContext, render_question
 
 STEPS = ["Client Information", "Project Type", "Questionnaire", "Review", "Submit", "Reports"]
@@ -60,7 +74,122 @@ def _go(step: int, **updates: Any) -> None:
     state = portal_state()
     state["step"] = step
     state.update(updates)
+    _autosave(get_container(), state)
     st.rerun()
+
+
+# ---------------------------------------------------------------------------- drafts (save & resume)
+def _client_key() -> str:
+    return client_identity()[0]
+
+
+def _draft_state(c: Container, state: dict[str, Any]) -> DraftState:
+    versions = {}
+    for key in state["answers"]:
+        qn = c.current_questionnaire_for_key(key)
+        if qn is not None:
+            versions[key] = qn.version
+    return DraftState(step=state["step"], section_idx=state["section_idx"], project_type=state["project_type"],
+                      draft_id=state["draft_id"], client=state["client"], answers=state["answers"],
+                      versions=versions)
+
+
+def _autosave(c: Container, state: dict[str, Any]) -> None:
+    """Save the draft whenever it changed. Starts only after step 1 (where consent is given)."""
+    if state["step"] not in (2, 3, 4) or not state["client"] or state.get("result"):
+        return
+    _ensure_token_in_url(state)
+    ds = _draft_state(c, state)
+    fingerprint = hashlib.sha256(json.dumps(
+        [ds.step, ds.section_idx, ds.project_type, encode_answers(ds.client),
+         {k: encode_answers(v) for k, v in ds.answers.items()}], sort_keys=True, default=str).encode()).hexdigest()
+    if fingerprint == state.get("draft_fp"):
+        return
+    try:
+        if not state.get("draft_token"):
+            state["draft_token"] = new_token()
+            state["url_pending"] = True
+            c.drafts.purge_expired()
+        current_key = None
+        if state["project_type"]:
+            current_key = c.questionnaires.get(c.project_type(state["project_type"]).questionnaire).key
+        c.drafts.save(state["draft_token"], ds, current_key)
+        state["draft_fp"], state["draft_saved_at"] = fingerprint, time.time()
+        state.pop("draft_error", None)
+        _ensure_token_in_url(state)
+    except Exception:
+        log.exception("draft save failed")
+        state["draft_error"] = True
+
+
+def _ensure_token_in_url(state: dict[str, Any], completed_run: bool = False) -> None:
+    """Put the resume key in the address bar.
+
+    Defensive: a newly created key stays 'pending' and is re-sent by the next run that finishes
+    normally (completed_run=True), so the URL is guaranteed to carry it even if an update sent
+    just before a rerun were lost. Verified in Chrome: the key is in location.href immediately
+    after step 1 and a refresh at that point restores the draft."""
+    token = state.get("draft_token")
+    if not token:
+        return
+    if state.get("url_pending") or st.query_params.get(TOKEN_PARAM) != token:
+        st.query_params[TOKEN_PARAM] = token
+        if completed_run:
+            state["url_pending"] = False
+
+
+def _maybe_resume(c: Container) -> None:
+    token = st.query_params.get(TOKEN_PARAM)
+    state = portal_state()
+    if not token or token in (state.get("draft_token"), state.get("resume_checked")):
+        return
+    state["resume_checked"] = token
+    try:
+        ds = c.drafts.load(token, c.current_questionnaire_for_key)
+    except Exception:
+        log.exception("draft load failed")
+        ds = None
+    if ds is None:
+        del st.query_params[TOKEN_PARAM]
+        st.session_state["crdp_info"] = ("That resume link has expired or the questionnaire was already "
+                                         "submitted. You can start a new one below.")
+        return
+    reset_portal()
+    state = portal_state()
+    known = {p.key for p in c.project_types}
+    state.update({
+        "url_pending": False,
+        "client": ds.client, "answers": ds.answers,
+        "project_type": ds.project_type if ds.project_type in known else None,
+        "section_idx": ds.section_idx, "draft_token": token, "resume_checked": token,
+        "draft_id": ds.draft_id or state["draft_id"],
+        "step": ds.step if ds.step in (2, 3, 4) else 2,
+    })
+    if state["step"] >= 3 and not state["project_type"]:
+        state["step"] = 2
+    if ds.dropped:
+        st.session_state["crdp_info"] = (
+            f"Welcome back! We've updated the questionnaire since you started, so {len(ds.dropped)} earlier "
+            "answer(s) need to be given again. Everything else has been kept.")
+    else:
+        st.session_state["crdp_info"] = "Welcome back! Your saved answers have been restored."
+
+
+def _draft_notice(state: dict[str, Any]) -> None:
+    if state["step"] not in (2, 3, 4) or not state.get("draft_token"):
+        return
+    with st.expander("💾 Your answers are saved automatically: continue later", expanded=False):
+        if state.get("draft_error"):
+            st.warning("We couldn't save your latest changes just now; we'll keep trying.")
+        try:
+            base = (st.context.url or "").split("?")[0]
+        except Exception:
+            base = ""
+        link = f"{base}?{TOKEN_PARAM}={state['draft_token']}" if base else f"?{TOKEN_PARAM}={state['draft_token']}"
+        st.caption("Keep this private link to continue on this or another device. Anyone with the link can "
+                   "see your answers. Drafts are kept for 30 days. Uploaded files are not saved in drafts; "
+                   "attach them before you submit.")
+        st.code(link, language=None)
 
 
 # ---------------------------------------------------------------------------- step 1
@@ -74,16 +203,25 @@ def _step_client(c: Container, state: dict[str, Any]) -> None:
         for section in qn.sections:
             render_section(qn, section, state["client"], {}, {}, show, c.settings.max_upload_mb)
     st.caption("Fields marked * are required.")
-    if st.button("Continue →", type="primary", key="nav_client_next"):
-        errs = {}
-        for s in qn.sections:
-            errs.update(validate_section(qn, s, state["client"]))
-        if errs:
-            state["errors"]["client"] = True
-            st.session_state["crdp_flash"] = f"Please complete {len(errs)} highlighted field(s)."
-            st.rerun()
-        state["errors"].pop("client", None)
-        _go(2)
+    # Honeypot: positioned off-screen by CSS (.st-key-crdp_hp). People never see it; simple bots fill it.
+    with st.container(key="crdp_hp"):
+        state["honeypot"] = st.text_input("Leave this field empty", key="hp_website", autocomplete="off")
+    # on_click callback: validation runs before the page renders, so step 2 appears in the same run.
+    st.button("Continue →", type="primary", key="nav_client_next", on_click=_client_continue, args=(c,))
+
+
+def _client_continue(c: Container) -> None:
+    state = portal_state()
+    qn = c.client_questionnaire()
+    errs: dict[str, list[str]] = {}
+    for s in qn.sections:
+        errs.update(validate_section(qn, s, state["client"]))
+    if errs:
+        state["errors"]["client"] = True
+        st.session_state["crdp_flash"] = f"Please complete {len(errs)} highlighted field(s)."
+        return
+    state["errors"].pop("client", None)
+    state["step"] = 2
 
 
 # ---------------------------------------------------------------------------- step 2
@@ -213,6 +351,7 @@ def _submit(c: Container, state: dict[str, Any], qn: Questionnaire) -> None:
         project_type=c.project_type(state["project_type"]),
         client_qn=c.client_questionnaire(), client_answers=state["client"],
         questionnaire=qn, answers=state["answers"].get(qn.key, {}),
+        honeypot=state.get("honeypot", ""), client_key=_client_key(),
     )
     try:
         with st.spinner("Submitting and preparing your reports…"):
@@ -229,10 +368,27 @@ def _submit(c: Container, state: dict[str, Any], qn: Questionnaire) -> None:
             state["errors"][sid] = True
         st.session_state["crdp_flash"] = "Some answers need attention before submitting."
         _go(3, section_idx=first)
+    except SpamRejected:
+        st.error("We couldn't accept this submission. If you're seeing this message, please contact us "
+                 "directly and we'll help.", icon="🚫")
+        return
+    except SubmissionThrottled as exc:
+        minutes = int(exc.retry_after_seconds // 60) + 1
+        st.warning(f"We've received several submissions from you recently. Please try again in about "
+                   f"{minutes} minute(s). Your answers are saved, so you won't lose anything.", icon="⏳")
+        return
     except RepositoryError:
         st.error("We couldn't save your submission just now. Your answers are still here — please try "
                  "again in a moment.", icon="🚫")
         return
+    if state.get("draft_token"):
+        try:
+            c.drafts.delete(state["draft_token"])
+        except Exception:
+            log.exception("draft delete failed")
+        state["draft_token"] = None
+    if TOKEN_PARAM in st.query_params:
+        del st.query_params[TOKEN_PARAM]
     state["result"] = {
         "reference": result.submission.get("reference_code"),
         "business": result.submission.get("business_name"),
@@ -266,11 +422,14 @@ def _step_done(c: Container, state: dict[str, Any]) -> None:
     st.divider()
     if st.button("Start a new submission", key="restart"):
         reset_portal()
+        if TOKEN_PARAM in st.query_params:
+            del st.query_params[TOKEN_PARAM]
         st.rerun()
 
 
 # ---------------------------------------------------------------------------- entry
 def render(c: Container) -> None:
+    _maybe_resume(c)
     state = portal_state()
     st.title("Client Requirements Discovery")
     st.caption(f"{c.settings.org_name} · Tell us what you need — it takes about 10–15 minutes.")
@@ -279,11 +438,18 @@ def render(c: Container) -> None:
     flash = st.session_state.pop("crdp_flash", None)
     if flash:
         st.error(flash, icon="⚠️")
+    info = st.session_state.pop("crdp_info", None)
+    if info:
+        st.info(info, icon="💾")
 
     if step > 1 and not state["client"]:
         step = state["step"] = 1
     if step >= 3 and not state["project_type"]:
         step = state["step"] = 2
 
+    _draft_notice(state)
     {1: _step_client, 2: _step_project_type, 3: _step_questionnaire,
      4: _step_review, 6: _step_done}.get(step, _step_client)(c, state)
+    _autosave(c, state)  # widget edits (navigation saves via _go)
+    if state["step"] in (2, 3, 4):
+        _ensure_token_in_url(state, completed_run=True)

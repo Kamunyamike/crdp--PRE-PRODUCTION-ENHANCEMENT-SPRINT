@@ -30,7 +30,7 @@ def submitted(container, client_answers):
 def test_submit_persists_everything(container, submitted):
     sub = submitted.submission
     assert sub["reference_code"].startswith("CRDP-")
-    assert sub["status"] == "New" and sub["questionnaire_version"] == 1
+    assert sub["status"] == "New" and sub["questionnaire_version"] == 2  # catalog serves v2
     assert sub["contact_email"] == "susan@example.com"  # normalised
     assert set(submitted.reports) == {"pdf", "csv", "xlsx"}
     assert submitted.reports["pdf"].data.startswith(b"%PDF")
@@ -46,7 +46,7 @@ def test_submit_persists_everything(container, submitted):
     assert [h["to_status"] for h in repo.status_history(sub["id"])] == ["New"]
     assert any(a["event_type"] == "submission.created" for a in repo.list_audit(sub["id"]))
     d = repo.get_definition(sub["definition_id"])
-    assert d["questionnaire_key"] == "inventory_pos" and d["version"] == 1
+    assert d["questionnaire_key"] == "inventory_pos" and d["version"] == 2
 
 
 def test_submit_is_idempotent(container, client_answers, submitted):

@@ -75,6 +75,12 @@ class Settings:
     org_name: str = "Client Requirements Discovery Portal"
     org_contact: str = ""
     signed_url_ttl_seconds: int = 3600
+    # drafts (save & resume)
+    draft_retention_days: int = 30
+    # spam protection
+    throttle_per_client_per_hour: int = 3
+    throttle_global_per_hour: int = 30
+    throttle_per_email_per_day: int = 3
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -119,4 +125,8 @@ def load_settings() -> Settings:
     s.org_name = str(_get(src, "ORG_NAME", s.org_name))
     s.org_contact = str(_get(src, "ORG_CONTACT", ""))
     s.signed_url_ttl_seconds = int(_get(src, "SIGNED_URL_TTL_SECONDS", 3600))
+    s.draft_retention_days = int(_get(src, "DRAFT_RETENTION_DAYS", 30))
+    s.throttle_per_client_per_hour = int(_get(src, "THROTTLE_PER_CLIENT_PER_HOUR", 3))
+    s.throttle_global_per_hour = int(_get(src, "THROTTLE_GLOBAL_PER_HOUR", 30))
+    s.throttle_per_email_per_day = int(_get(src, "THROTTLE_PER_EMAIL_PER_DAY", 3))
     return s

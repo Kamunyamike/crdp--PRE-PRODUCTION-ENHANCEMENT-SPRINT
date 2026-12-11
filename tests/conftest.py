@@ -15,7 +15,9 @@ from crdp.engine import load_questionnaire, visibility_map  # noqa: E402
 @pytest.fixture
 def settings(tmp_path):
     return Settings(sqlite_path=str(tmp_path / "db.sqlite3"), local_storage_dir=str(tmp_path / "storage"),
-                    admin_password="correct horse battery", org_name="Test Consulting")
+                    admin_password="correct horse battery", org_name="Test Consulting",
+                    throttle_per_client_per_hour=100, throttle_global_per_hour=1000,
+                    throttle_per_email_per_day=100)
 
 
 @pytest.fixture
@@ -26,6 +28,11 @@ def container(settings):
 @pytest.fixture
 def inventory():
     return load_questionnaire(QUESTIONNAIRE_DIR / "inventory_pos_v1.yaml")
+
+
+@pytest.fixture
+def inventory_v2():
+    return load_questionnaire(QUESTIONNAIRE_DIR / "inventory_pos_v2.yaml")
 
 
 @pytest.fixture

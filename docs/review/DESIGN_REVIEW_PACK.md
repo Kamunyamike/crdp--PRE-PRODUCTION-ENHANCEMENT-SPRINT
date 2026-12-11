@@ -8,6 +8,7 @@
 | **Roles applied** | Principal Software Architect · Security Engineer · QA Engineer · DevOps Engineer · Database Architect |
 | **Reference documents** | [`docs/requirements/01_CRDP_master_implementation_instructions.md`](../requirements/01_CRDP_master_implementation_instructions.md) (the approved specification) · [`docs/requirements/02_CRDP_production_readiness_audit_brief.md`](../requirements/02_CRDP_production_readiness_audit_brief.md) (this audit's brief) · `SALUD_COLLECTIONS_SRS_Technical_Architecture.md` (the first client's SRS, in the parent folder) |
 | **Verdict** | **✅ Ready After Minor Fixes**: see [Phase 10](#phase-10--final-recommendations) |
+| **Update** | ⚠️ This pack describes **v1.0** (score 81/100). The v1.1 enhancement pass (Inventory v2, save & resume, spam protection) is documented in **[ENHANCEMENT_PASS_v1.1.md](ENHANCEMENT_PASS_v1.1.md)**, with the **updated score: 85/100**. |
 
 ## How this audit was performed
 

@@ -11,7 +11,7 @@ project_types:
     label: Inventory & POS Management System
     icon: "🧾"
     description: Stock, purchasing, sales/POS, returns, reporting and offline selling.
-    questionnaire: inventory_pos_v1.yaml
+    questionnaire: inventory_pos_v2.yaml   # v1 retained for reading older submissions
 
   - key: school_platform
     label: School Platform

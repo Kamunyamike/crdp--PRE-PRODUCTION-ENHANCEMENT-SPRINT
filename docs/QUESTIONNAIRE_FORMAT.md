@@ -15,6 +15,10 @@ changes.**
 
 ## Changing an existing questionnaire (versioning)
 
+*Worked example in this repo:* `inventory_pos_v1.yaml` → `inventory_pos_v2.yaml` (v1.1). The v2
+file header lists every change; `catalog.yaml` points at v2; v1 stays for older submissions and
+drafts.
+
 Versions are **immutable once released**. To change `inventory_pos_v1.yaml`:
 
 1. Copy it to `inventory_pos_v2.yaml` and set `version: 2`.

@@ -159,3 +159,85 @@ def test_router_serves_portal_by_default():
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=60).run()
     assert not at.exception
     assert at.title[0].value == "Client Requirements Discovery"
+
+
+# ---------------------------------------------------------------------------- v1.1: drafts & spam
+def _to_questionnaire(at):
+    _fill_client(at)
+    at.button(key="nav_client_next").click().run()
+    at.button(key="pt_inventory_pos").click().run()
+    at.button(key="nav_pt_next").click().run()
+
+
+def _walk_to_review(at):
+    for _ in range(20):
+        for _ in range(3):
+            _fill_visible(at)
+        at.button(key="nav_q_next").click().run()
+        assert not at.exception, at.exception
+        if at.subheader and at.subheader[0].value == "Review your answers":
+            return
+    raise AssertionError("never reached review")
+
+
+def test_honeypot_field_rendered_on_client_step():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert any(t.label == "Leave this field empty" for t in at.text_input)
+
+
+def test_honeypot_blocks_submission_end_to_end():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    next(t for t in at.text_input if t.label == "Leave this field empty").input("http://bot.example")
+    _to_questionnaire(at)
+    _walk_to_review(at)
+    at.button(key="nav_submit").click().run()
+    assert any("couldn't accept this submission" in e.value for e in at.error)
+    assert not at.success
+
+
+def test_draft_resumes_after_refresh():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    _fill_client(at)
+    at.button(key="nav_client_next").click().run()
+    token = at.query_params.get("resume")
+    token = token[0] if isinstance(token, list) else token
+    assert token, "resume token should be placed in the URL after step 1"
+    at.button(key="pt_inventory_pos").click().run()
+    at.button(key="nav_pt_next").click().run()
+    next(r for r in at.radio if r.label.startswith("Barcode")).set_value("Generate").run()
+    assert any(e.label.startswith("💾") for e in at.expander)
+
+    # "refresh": a brand-new session opening the same URL
+    fresh = AppTest.from_file(APP, default_timeout=60)
+    fresh.query_params["resume"] = token
+    fresh.run()
+    assert not fresh.exception
+    assert any("Welcome back" in i.value for i in fresh.info)
+    assert next(r for r in fresh.radio if r.label.startswith("Barcode")).value == "Generate"
+    fresh.button(key="nav_q_back").click().run()          # section A → project type
+    fresh.button(key="nav_pt_back").click().run()         # → client information
+    assert next(t for t in fresh.text_input if t.label.startswith("Business Name")).value == "Susan Beauty"
+
+
+def test_unknown_resume_link_starts_fresh():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["resume"] = "Q" * 32
+    at.run()
+    assert any("expired" in i.value for i in at.info)
+    assert at.subheader[0].value == "Client Information"
+    assert "resume" not in at.query_params
+
+
+def test_draft_deleted_after_submit():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    _to_questionnaire(at)
+    token = at.query_params.get("resume")
+    token = token[0] if isinstance(token, list) else token
+    _walk_to_review(at)
+    at.button(key="nav_submit").click().run()
+    assert any("submitted" in s.value for s in at.success)
+    assert "resume" not in at.query_params
+    fresh = AppTest.from_file(APP, default_timeout=60)
+    fresh.query_params["resume"] = token
+    fresh.run()
+    assert any("already" in i.value or "expired" in i.value for i in fresh.info)

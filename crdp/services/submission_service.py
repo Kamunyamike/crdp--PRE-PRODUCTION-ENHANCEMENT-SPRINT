@@ -30,6 +30,16 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 
 
+class SpamRejected(RuntimeError):
+    """Honeypot triggered. The submission is not stored."""
+
+
+class SubmissionThrottled(RuntimeError):
+    def __init__(self, retry_after_seconds: float, reason: str):
+        super().__init__(reason)
+        self.retry_after_seconds, self.reason = max(60.0, retry_after_seconds), reason
+
+
 class SubmissionValidationError(ValueError):
     def __init__(self, errors: dict[str, Any]):
         super().__init__("Submission has validation errors")
@@ -63,6 +73,8 @@ class DraftSubmission:
     client_answers: dict[str, Any]
     questionnaire: Questionnaire
     answers: dict[str, Any]
+    honeypot: str = ""        # hidden field; humans leave it empty
+    client_key: str = ""      # hashed client identifier for throttling (IP if available)
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -107,8 +119,30 @@ def _currency_context(client_answers: dict[str, Any]) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------- service
 class SubmissionService:
-    def __init__(self, repo: Repository, bus: EventBus, settings):
-        self.repo, self.bus, self.settings = repo, bus, settings
+    def __init__(self, repo: Repository, bus: EventBus, settings, throttle=None):
+        self.repo, self.bus, self.settings, self.throttle = repo, bus, settings, throttle
+
+    # -- spam protection -------------------------------------------------------------
+    def _spam_checks(self, draft: DraftSubmission) -> None:
+        if (draft.honeypot or "").strip():
+            self.repo.log_audit("spam.honeypot", "submission", None, "client",
+                                {"client": draft.client_key, "project_type": draft.project_type.key})
+            log.warning("honeypot triggered (client %s)", draft.client_key)
+            raise SpamRejected("Submission rejected by spam protection.")
+        if self.throttle is not None:
+            wait = self.throttle.retry_after(draft.client_key)
+            if wait > 0:
+                self.repo.log_audit("spam.throttled", "submission", None, "client",
+                                    {"client": draft.client_key, "scope": "client_or_global"})
+                raise SubmissionThrottled(wait, "Too many submissions from this connection recently.")
+        limit = int(getattr(self.settings, "throttle_per_email_per_day", 0) or 0)
+        email = str(draft.client_answers.get("email") or "").strip().lower()
+        if limit > 0 and email:
+            since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+            if self.repo.count_recent_submissions(email, since) >= limit:
+                self.repo.log_audit("spam.throttled", "submission", None, "client",
+                                    {"client": draft.client_key, "scope": "email"})
+                raise SubmissionThrottled(3600, "Too many submissions for this email address today.")
 
     # -- validation ------------------------------------------------------------------
     def validate(self, draft: DraftSubmission) -> dict[str, Any]:
@@ -123,11 +157,15 @@ class SubmissionService:
 
     # -- main entry ------------------------------------------------------------------
     def submit(self, draft: DraftSubmission) -> SubmitResult:
+        submission_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"crdp:{draft.draft_id}"))
+        already_saved = self.repo.get_submission(submission_id) is not None
+        if not already_saved:  # a retry of a saved submission is never treated as spam
+            self._spam_checks(draft)
+
         errors = self.validate(draft)
         if errors:
             raise SubmissionValidationError(errors)
 
-        submission_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"crdp:{draft.draft_id}"))
         ext = external_context(draft.client_answers)
         display_ctx = _currency_context(draft.client_answers)
 
@@ -206,6 +244,8 @@ class SubmissionService:
                                  "answers": len(records), "files": len(file_rows)})
             log.info("Submission %s created (%s answers, %s files)", sub.get("reference_code"),
                      len(records), len(file_rows))
+            if self.throttle is not None:
+                self.throttle.record(draft.client_key)
 
         # 5. reports — failures here never lose the submission
         try:

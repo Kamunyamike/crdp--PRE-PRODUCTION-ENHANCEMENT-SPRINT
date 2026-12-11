@@ -30,6 +30,9 @@ CSS = """
                font-size:.78rem; font-weight:600;}
   .crdp-ref {font-family: ui-monospace, monospace; font-size: 1.4rem; font-weight: 700;}
   div[data-testid="stMetricValue"] {font-size: 1.8rem;}
+  /* honeypot: kept in the DOM for bots, off-screen for people */
+  .st-key-crdp_hp {position: absolute !important; left: -10000px !important; top: auto !important;
+                   width: 1px !important; height: 1px !important; overflow: hidden !important;}
 </style>
 """
 
@@ -47,6 +50,33 @@ def session_id() -> str:
     if "crdp_session_id" not in st.session_state:
         st.session_state["crdp_session_id"] = str(uuid.uuid4())
     return st.session_state["crdp_session_id"]
+
+
+def client_identity() -> tuple[str, str]:
+    """(hashed throttling key, source). Only a *public* address is trusted as a client identity:
+    behind a proxy that reports a private/loopback address, every visitor would otherwise share
+    one key and the per-client limit would become app-wide. Falls back to the session."""
+    import ipaddress
+
+    from ..services.throttle import hash_client_key
+
+    candidates: list[tuple[str, str]] = []
+    try:
+        fwd = st.context.headers.get("X-Forwarded-For") or ""
+        if isinstance(fwd, str) and fwd.strip():
+            candidates.append((fwd.split(",")[0].strip(), "X-Forwarded-For"))
+        ip = st.context.ip_address
+        if isinstance(ip, str) and ip:
+            candidates.append((ip, "socket IP"))
+    except Exception:
+        pass
+    for raw, source in candidates:
+        try:
+            if ipaddress.ip_address(raw).is_global:
+                return hash_client_key(raw), source
+        except ValueError:
+            continue
+    return hash_client_key(f"session:{session_id()}"), "browser session (no public client IP visible)"
 
 
 def portal_state() -> dict[str, Any]:
@@ -68,6 +98,8 @@ def reset_portal() -> None:
         "section_idx": 0,
         "errors": {},
         "result": None,
+        "draft_token": None,   # resume token (also in the page URL as ?resume=...)
+        "honeypot": "",
     }
 
 

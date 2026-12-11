@@ -92,6 +92,20 @@ class Repository(abc.ABC):
     @abc.abstractmethod
     def list_audit(self, entity_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]: ...
 
+    # drafts (save & resume). Keyed by sha256(resume token); the raw token is never stored.
+    @abc.abstractmethod
+    def save_draft(self, token_hash: str, record: dict[str, Any]) -> None: ...
+    @abc.abstractmethod
+    def get_draft(self, token_hash: str) -> dict[str, Any] | None: ...
+    @abc.abstractmethod
+    def delete_draft(self, token_hash: str) -> None: ...
+    @abc.abstractmethod
+    def purge_expired_drafts(self) -> int: ...
+
+    # spam protection
+    @abc.abstractmethod
+    def count_recent_submissions(self, contact_email: str, since: dt.datetime) -> int: ...
+
     # storage
     @abc.abstractmethod
     def upload(self, path: str, data: bytes, content_type: str | None = None) -> str: ...
@@ -140,6 +154,10 @@ create table if not exists submission_status_history (
 create table if not exists audit_logs (
   id integer primary key autoincrement, event_type text not null, entity_type text, entity_id text,
   actor text, payload text not null default '{}', created_at text not null);
+create table if not exists submission_drafts (
+  id text primary key, token_hash text not null unique, project_type text, questionnaire_key text,
+  questionnaire_version integer, payload text not null, created_at text not null,
+  updated_at text not null, expires_at text not null);
 """
 
 _JSON_COLS = {"definition", "client_info", "metadata", "answer_value", "details", "payload"}
@@ -377,6 +395,44 @@ class SQLiteRepository(Repository):
             cur = self._conn.execute("select * from audit_logs order by id desc limit ?", (limit,))
         return self._rows(cur)
 
+    # -- drafts --------------------------------------------------------------------
+    def save_draft(self, token_hash, record):
+        now = utcnow_iso()
+        with self._lock:
+            existing = self._conn.execute("select id from submission_drafts where token_hash=?",
+                                          (token_hash,)).fetchone()
+            vals = (record.get("project_type"), record.get("questionnaire_key"),
+                    record.get("questionnaire_version"), self._j(record["payload"]), now, record["expires_at"])
+            if existing:
+                self._conn.execute(
+                    """update submission_drafts set project_type=?, questionnaire_key=?, questionnaire_version=?,
+                       payload=?, updated_at=?, expires_at=? where token_hash=?""", (*vals, token_hash))
+            else:
+                self._conn.execute(
+                    """insert into submission_drafts (project_type, questionnaire_key, questionnaire_version,
+                       payload, updated_at, expires_at, id, token_hash, created_at) values (?,?,?,?,?,?,?,?,?)""",
+                    (*vals, str(uuid.uuid4()), token_hash, now))
+
+    def get_draft(self, token_hash):
+        row = self._row(self._conn.execute(
+            "select * from submission_drafts where token_hash=? and expires_at > ?",
+            (token_hash, utcnow_iso())).fetchone())
+        return row
+
+    def delete_draft(self, token_hash):
+        with self._lock:
+            self._conn.execute("delete from submission_drafts where token_hash=?", (token_hash,))
+
+    def purge_expired_drafts(self):
+        with self._lock:
+            return self._conn.execute("delete from submission_drafts where expires_at <= ?",
+                                      (utcnow_iso(),)).rowcount
+
+    def count_recent_submissions(self, contact_email, since):
+        return self._conn.execute(
+            "select count(*) from submissions where lower(contact_email)=lower(?) and submitted_at >= ?",
+            (contact_email, since.isoformat())).fetchone()[0]
+
     # -- storage -------------------------------------------------------------------
     def _path(self, path: str) -> Path:
         p = (self.storage_dir / path).resolve()
@@ -547,6 +603,31 @@ class SupabaseRepository(Repository):
         if entity_id:
             q = q.eq("entity_id", entity_id)
         return self._data(q.order("id", desc=True).limit(limit).execute())
+
+    # -- drafts --------------------------------------------------------------------
+    def save_draft(self, token_hash, record):
+        row = {"token_hash": token_hash, "project_type": record.get("project_type"),
+               "questionnaire_key": record.get("questionnaire_key"),
+               "questionnaire_version": record.get("questionnaire_version"),
+               "payload": record["payload"], "expires_at": record["expires_at"], "updated_at": utcnow_iso()}
+        self._t("submission_drafts").upsert(row, on_conflict="token_hash").execute()
+
+    def get_draft(self, token_hash):
+        rows = self._data(self._t("submission_drafts").select("*").eq("token_hash", token_hash)
+                          .gt("expires_at", utcnow_iso()).limit(1).execute())
+        return rows[0] if rows else None
+
+    def delete_draft(self, token_hash):
+        self._t("submission_drafts").delete().eq("token_hash", token_hash).execute()
+
+    def purge_expired_drafts(self):
+        rows = self._data(self._t("submission_drafts").delete().lte("expires_at", utcnow_iso()).execute())
+        return len(rows or [])
+
+    def count_recent_submissions(self, contact_email, since):
+        resp = (self._t("submissions").select("id", count="exact").eq("contact_email", contact_email.lower())
+                .gte("submitted_at", since.isoformat()).limit(1).execute())
+        return int(getattr(resp, "count", None) or len(self._data(resp) or []))
 
     # -- storage -------------------------------------------------------------------
     def upload(self, path, data, content_type=None):

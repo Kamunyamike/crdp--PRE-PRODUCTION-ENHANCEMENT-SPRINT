@@ -18,7 +18,7 @@ from ..engine.versioning import check_lock, load_lock
 from ..exports.flatten import format_ts
 from ..services import RepositoryError, StatusConflict, SubmissionFilters, WorkflowError
 from ..services.auth import AdminSessionState, verify_password
-from .common import badge
+from .common import badge, client_identity
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -319,6 +319,14 @@ def _tab_system(c: Container) -> None:
     if c.repo.backend_name == "sqlite":
         st.warning("Local SQLite backend: fine for development, but data on Streamlit Cloud is not persistent. "
                    "Configure Supabase for production.")
+    _, source = client_identity()
+    s_ = c.settings
+    st.markdown(f"**Spam protection:** honeypot on · throttling key for *this* request: `{source}` · limits "
+                f"{s_.throttle_per_client_per_hour}/client/hour, {s_.throttle_per_email_per_day}/email/day, "
+                f"{s_.throttle_global_per_hour}/hour overall")
+    if source.startswith("browser session"):
+        st.caption("No public client IP is visible to the app, so per-client limits fall back to the browser "
+                   "session (easier to bypass). The per-email and overall limits still apply.")
     st.markdown("**Questionnaires**")
     rows = []
     lock = load_lock(c.questionnaires.directory)
