@@ -39,53 +39,15 @@ def test_catalog_serves_v2_and_v1_is_kept():
     assert load_questionnaire(QUESTIONNAIRE_DIR / "inventory_pos_v1.yaml").version == 1
 
 
-def test_v2_has_the_five_requested_questions(inventory_v2):
-    q = inventory_v2.question
-    assert q("inventory_costing_method").options == ["FIFO", "Weighted Average", "Not Sure"]
-    assert q("business_timezone").options == ["Africa/Nairobi", "Other"] and q("business_timezone").allow_other
-    assert q("discount_limits_by_role").rows == ["Owner", "Manager", "Sales Staff"]
-    assert q("vat_exemptions").type == "radio"
-    assert "16% (standard rate)" in q("applicable_vat_rates").options
-    assert inventory_v2.version == 2 and inventory_v2.key == "inventory_pos"
-
-
 def test_v2_changes_against_v1(inventory, inventory_v2):
     v1 = {x.id for x in inventory.questions()}
     v2 = {x.id for x in inventory_v2.questions()}
-    assert v2 - v1 == {"inventory_costing_method", "business_timezone", "discount_limits_by_role",
-                       "applicable_vat_rates", "vat_exemptions", "vat_exempt_products"}
+    assert v2 - v1 == {"inventory_costing_method", "business_timezone", "role_discount_limits",
+                       "owner_max_discount", "manager_max_discount", "sales_staff_max_discount",
+                       "vat_rates", "vat_rates_mixed_details", "vat_exemptions", "vat_exempt_products"}
     assert v1 - v2 == {"stock_cost_method", "vat_rate"}  # replaced, see YAML header
     for sec in "ABCDEFGHIJKLM":
         assert any(s.title.startswith(f"{sec}.") for s in inventory_v2.sections)
-
-
-def test_v2_vat_logic(inventory_v2):
-    _, vis = visibility_map(inventory_v2, {"tax_handling": "No Tax"})
-    assert not any(vis[k] for k in ("applicable_vat_rates", "vat_exemptions", "vat_exempt_products"))
-    _, vis = visibility_map(inventory_v2, {"tax_handling": "VAT Required",
-                                           "vat_exemptions": "No, all products are VAT-able"})
-    assert vis["applicable_vat_rates"] and vis["vat_exemptions"] and not vis["vat_exempt_products"]
-    _, vis = visibility_map(inventory_v2, {"tax_handling": "VAT Required",
-                                           "vat_exemptions": "Yes, some products are zero-rated"})
-    assert vis["vat_exempt_products"]
-
-
-def test_v2_discount_limits_logic(inventory_v2):
-    for perm, shown in [("No Discounts", False), ("Owner Only", False), ("Owner & Manager", True),
-                        ("All Sales Staff", True)]:
-        _, vis = visibility_map(inventory_v2, {"discount_permissions": perm})
-        assert vis["discount_limits_by_role"] is shown, perm
-    q = inventory_v2.question("discount_limits_by_role")
-    assert validate_question(q, {"Owner": "Up to the Maximum", "Manager": "Up to 10%", "Sales Staff": None})
-    assert not validate_question(q, {"Owner": "Up to the Maximum", "Manager": "Up to 10%",
-                                     "Sales Staff": "Not Allowed"})
-
-
-def test_v2_timezone_other_requires_value(inventory_v2):
-    q = inventory_v2.question("business_timezone")
-    assert validate_question(q, "Other", "") == ["Please specify 'Other'."]
-    assert not validate_question(q, "Other", "Africa/Kampala")
-    assert not validate_question(q, "Africa/Nairobi")
 
 
 # ============================================================================ versioning

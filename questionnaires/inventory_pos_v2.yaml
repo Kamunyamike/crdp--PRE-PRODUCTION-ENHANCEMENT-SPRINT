@@ -3,14 +3,18 @@
 # inventory_pos_v3.yaml, bump `version`, and point catalog.yaml at the new file.
 # Unquoted Yes/No are safe here: the CRDP loader keeps them as strings.
 #
-# Changes from v1 (pre-deployment enhancement pass, Dec 2026; see
-# docs/review/ENHANCEMENT_PASS_v1.1.md). v1 stays in this folder so v1 submissions remain readable.
-#   A  stock_cost_method (Latest / Average / Not Sure)  → REPLACED by inventory_costing_method
-#      (FIFO / Weighted Average / Not Sure). New id because the options mean different things.
-#   D  + discount_limits_by_role   (matrix: Owner / Manager / Sales Staff)
-#   G  vat_rate (single number)    → REPLACED by applicable_vat_rates (multi-select of rates)
-#   G  + vat_exemptions, + vat_exempt_products
-#   I  + business_timezone (Africa/Nairobi / Other)
+# Changes from v1 (pre-production enhancement sprint, Dec 2026; see
+# docs/review/DEPLOYMENT_READINESS_V2.md). v1 stays in this folder, unchanged, so v1 submissions
+# remain readable and exportable.
+#   A  stock_cost_method      → REPLACED by inventory_costing_method (FIFO / Weighted Average Cost /
+#                               Not Sure). New id because the options mean different things.
+#   D  + role_discount_limits (Yes/No) → owner_ / manager_ / sales_staff_max_discount (0–100 %)
+#   G  vat_rate (one number)  → REPLACED by vat_rates (16% / 0% / Mixed Rates / Not Sure)
+#                               + vat_rates_mixed_details (if Mixed Rates)
+#   G  + vat_exemptions (Yes / No / Not Sure) + vat_exempt_products (if Yes)
+#   I  + business_timezone (Africa/Nairobi / UTC / Other + text)
+# VAT questions show unless Tax Handling is "No Tax"; discount-limit questions show unless
+# Discount Permissions is "No Discounts".
 
 questionnaire:
   key: inventory_pos
@@ -64,13 +68,13 @@ sections:
 
       - id: inventory_costing_method
         type: radio
-        label: Inventory Costing Method
+        label: How should inventory cost be calculated?
         help: >
-          How stock is valued when purchase prices change. FIFO (first-in, first-out) values sold
-          items at the cost of the oldest stock; Weighted Average uses the average cost of all units
-          on hand. This decides cost of goods sold and profit figures.
+          FIFO values items sold at the cost of your oldest stock; Weighted Average Cost uses the
+          average cost of all units on hand. This decides cost-of-goods-sold and profit figures.
+          Not sure? We'll recommend one.
         required: true
-        options: [FIFO, Weighted Average, Not Sure]
+        options: [FIFO (First In First Out), Weighted Average Cost, Not Sure (Recommend For Me)]
         tags: [complexity:costing]
 
       - id: product_bundles
@@ -206,16 +210,38 @@ sections:
         required: true
         validation: {min: 0, max: 100}
 
-      - id: discount_limits_by_role
-        type: matrix
-        label: Discount Limits Per Role
-        help: >
-          The largest discount each role may give without approval, within the maximum above.
-          Choose "Not Allowed" for roles that cannot give discounts.
-        depends_on: {question: discount_permissions, operator: in, value: [Owner & Manager, All Sales Staff]}
-        rows: [Owner, Manager, Sales Staff]
-        columns: [Not Allowed, "Up to 5%", "Up to 10%", "Up to 15%", "Up to 20%", Up to the Maximum]
+      - id: role_discount_limits
+        type: radio
+        label: Should different staff roles have different discount limits?
+        depends_on: {question: discount_permissions, operator: not_equals, value: No Discounts}
         required: true
+        options: [Yes, No]
+
+      - id: owner_max_discount
+        type: number
+        label: Owner Maximum Discount
+        unit: "%"
+        depends_on: {question: role_discount_limits, operator: equals, value: Yes}
+        required: true
+        validation: {min: 0, max: 100}
+
+      - id: manager_max_discount
+        type: number
+        label: Manager Maximum Discount
+        unit: "%"
+        help: Enter 0 if managers may not give discounts.
+        depends_on: {question: role_discount_limits, operator: equals, value: Yes}
+        required: true
+        validation: {min: 0, max: 100}
+
+      - id: sales_staff_max_discount
+        type: number
+        label: Sales Staff Maximum Discount
+        unit: "%"
+        help: Enter 0 if sales staff may not give discounts.
+        depends_on: {question: role_discount_limits, operator: equals, value: Yes}
+        required: true
+        validation: {min: 0, max: 100}
 
       - id: return_policy
         type: radio
@@ -323,38 +349,37 @@ sections:
         required: true
         options: [No Tax, VAT Required, Not Sure]
 
-      - id: applicable_vat_rates
-        type: conditional_question
-        render_as: checkbox
-        label: Applicable VAT Rates
-        help: Select every rate that applies to the products you sell.
-        depends_on: {question: tax_handling, operator: equals, value: VAT Required}
+      - id: vat_rates
+        type: radio
+        label: What VAT rate(s) apply to your business?
+        help: Kenya's standard rate is 16%; some supplies are zero-rated (0%).
+        depends_on: {question: tax_handling, operator: not_equals, value: No Tax}
         required: true
-        options: ["16% (standard rate)", "8% (reduced rate)", "0% (zero-rated)", Other]
-        allow_other: true
+        options: ["16%", "0%", Mixed Rates, Not Sure]
+
+      - id: vat_rates_mixed_details
+        type: conditional_question
+        render_as: textarea
+        label: Please explain which rates apply to which products.
+        placeholder: e.g. most products 16%, some supplements 0%
+        depends_on: {question: vat_rates, operator: equals, value: Mixed Rates}
+        required: true
+        validation: {min_length: 5, max_length: 2000}
 
       - id: vat_exemptions
         type: radio
-        label: VAT Exemptions
-        help: >
-          Exempt products carry no VAT and you cannot claim input VAT on them; zero-rated products
-          are charged at 0% and input VAT can still be claimed. Some health products fall into
-          these groups.
-        depends_on: {question: tax_handling, operator: equals, value: VAT Required}
+        label: Do some products qualify for VAT exemption?
+        depends_on: {question: tax_handling, operator: not_equals, value: No Tax}
         required: true
-        options:
-          - "No, all products are VAT-able"
-          - "Yes, some products are exempt"
-          - "Yes, some products are zero-rated"
-          - "Yes, both exempt and zero-rated products"
-          - Not Sure
+        options: [Yes, No, Not Sure]
 
       - id: vat_exempt_products
         type: textarea
-        label: Which products or categories are exempt or zero-rated?
-        placeholder: e.g. certain medical supplies, specific supplements
-        depends_on: {question: vat_exemptions, operator: contains, value: "Yes,"}
-        validation: {max_length: 2000}
+        label: Describe the VAT-exempt products or categories.
+        placeholder: e.g. certain medical supplies
+        depends_on: {question: vat_exemptions, operator: equals, value: Yes}
+        required: true
+        validation: {min_length: 3, max_length: 2000}
 
       - id: receipt_content
         type: checkbox
@@ -439,10 +464,11 @@ sections:
     questions:
       - id: business_timezone
         type: radio
-        label: Business Timezone
+        label: What time zone does your business operate in?
         help: Used for business-day boundaries in daily reports, receipts and notifications.
+        placeholder: e.g. Africa/Kampala
         required: true
-        options: [Africa/Nairobi, Other]
+        options: [Africa/Nairobi, UTC, Other]
         allow_other: true
 
       - id: required_reports

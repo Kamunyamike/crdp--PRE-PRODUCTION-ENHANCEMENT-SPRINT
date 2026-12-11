@@ -74,10 +74,12 @@ URLs:
    confirmation screen.
 3. In `/admin` → **Submissions**, select it: answers, file (opens via signed URL), status history
    (`New`), and reports are present. Move it to *Under Review* and back to *Closed*.
-4. **Save & resume:** start a new submission, pass the first screen, answer a question, then
-   **refresh the browser**: you should see "Welcome back! Your saved answers have been restored."
-   and the address should contain `?resume=…`. Row present in `submission_drafts`; it disappears
-   after you submit.
+4. **Drafts:** start a new submission, pass the first screen, answer a question, then **refresh the
+   browser**: you should see "💾 You have an unfinished draft" with **Resume Previous Draft** and
+   **Discard Draft**. Resume restores your answers. Nothing appears in Supabase until you submit
+   (default `DRAFT_STORAGE = "browser"`). After submitting, the prompt no longer appears.
+   *(If you set `DRAFT_STORAGE = "server"`, the address gains `?resume=…` and a row appears in
+   `submission_drafts` instead.)*
 5. **Spam settings:** `/admin` → **System** shows which throttling key source the app sees. If it
    says "browser session", Streamlit Cloud isn't exposing a public client IP; per-email and overall
    limits still apply.

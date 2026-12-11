@@ -30,6 +30,9 @@ CSS = """
                font-size:.78rem; font-weight:600;}
   .crdp-ref {font-family: ui-monospace, monospace; font-size: 1.4rem; font-weight: 700;}
   div[data-testid="stMetricValue"] {font-size: 1.8rem;}
+  /* browser draft-storage component: functional only, nothing to see */
+  .st-key-crdp_ls_holder {position: absolute !important; left: -10000px !important; width: 1px !important;
+                          height: 1px !important; overflow: hidden !important;}
   /* honeypot: kept in the DOM for bots, off-screen for people */
   .st-key-crdp_hp {position: absolute !important; left: -10000px !important; top: auto !important;
                    width: 1px !important; height: 1px !important; overflow: hidden !important;}

@@ -321,6 +321,10 @@ def _tab_system(c: Container) -> None:
                    "Configure Supabase for production.")
     _, source = client_identity()
     s_ = c.settings
+    mode_text = {"browser": "saved in the client's own browser (localStorage); nothing stored server-side "
+                            "before submit", "server": "saved in the database behind a private resume link",
+                 "off": "disabled"}.get(c.settings.draft_storage, c.settings.draft_storage)
+    st.markdown(f"**Drafts:** `{c.settings.draft_storage}`: {mode_text}")
     st.markdown(f"**Spam protection:** honeypot on · throttling key for *this* request: `{source}` · limits "
                 f"{s_.throttle_per_client_per_hour}/client/hour, {s_.throttle_per_email_per_day}/email/day, "
                 f"{s_.throttle_global_per_hour}/hour overall")

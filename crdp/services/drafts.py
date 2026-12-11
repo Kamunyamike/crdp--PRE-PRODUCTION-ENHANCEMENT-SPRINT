@@ -1,8 +1,14 @@
 """Save & resume for in-progress client submissions (Streamlit-free).
 
-The client holds a random resume token (in the page URL). Only its SHA-256 hash is stored, so a
-database leak doesn't reveal working resume links. Drafts expire after `retention_days` and are
-deleted on submit.
+Two storage modes share one payload format (`payload_from_state` / `state_from_payload`):
+
+* **browser** (default): the payload is kept in the client's own browser (localStorage) via
+  `crdp/ui/browser_storage.py`. Nothing is written to the database until the final submit.
+  `parse_browser_draft` treats what comes back from the browser as untrusted input.
+* **server**: the payload is stored in `submission_drafts`, keyed by the SHA-256 hash of a random
+  resume token the client holds in the page URL. A database leak doesn't reveal working links.
+
+Drafts expire after `retention_days` and are deleted on submit.
 
 Version safety: a draft records the questionnaire version for each set of answers. If the catalog
 has moved to a newer version when the draft is resumed, answers are carried over only for
@@ -26,6 +32,8 @@ log = get_logger("drafts")
 
 TOKEN_PARAM = "resume"
 _DATE, _TIME = "__date__", "__time__"
+SCHEMA = "crdp-draft/1"
+MAX_BROWSER_DRAFT_BYTES = 256 * 1024
 
 
 def new_token() -> str:
@@ -83,12 +91,16 @@ class DraftState:
     answers: dict[str, dict[str, Any]]           # questionnaire key → answers
     versions: dict[str, int] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)  # filled by migrate()
+    saved_at: str = ""
 
 
-def migrate_answers(answers: dict[str, Any], saved_version: int | None,
-                    current: Questionnaire) -> tuple[dict[str, Any], list[str]]:
-    """Carry answers from an older questionnaire version into the current one."""
-    if saved_version == current.version:
+def migrate_answers(answers: dict[str, Any], saved_version: int | None, current: Questionnaire,
+                    validate_all: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """Carry answers from an older questionnaire version into the current one.
+
+    `validate_all=True` re-validates even when the version matches. Used for drafts read back
+    from the browser, which are untrusted input."""
+    if saved_version == current.version and not validate_all:
         return answers, []
     by_id = {q.id: q for q in current.questions()}
     kept: dict[str, Any] = {}
@@ -111,18 +123,77 @@ def migrate_answers(answers: dict[str, Any], saved_version: int | None,
     return kept, dropped
 
 
+def payload_from_state(state: DraftState, retention_days: int = 30) -> dict[str, Any]:
+    now = dt.datetime.now(dt.timezone.utc)
+    return {
+        "schema": SCHEMA, "saved_at": now.isoformat(),
+        "expires_at": (now + dt.timedelta(days=retention_days)).isoformat(),
+        "step": state.step, "section_idx": state.section_idx, "project_type": state.project_type,
+        "draft_id": state.draft_id, "client": encode_answers(state.client),
+        "answers": {k: encode_answers(v) for k, v in state.answers.items()},
+        "versions": state.versions,
+    }
+
+
+def state_from_payload(p: dict[str, Any],
+                       current_for_key: Callable[[str], Questionnaire | None] | None = None,
+                       validate_all: bool = False) -> DraftState:
+    state = DraftState(
+        step=int(p.get("step", 1)), section_idx=int(p.get("section_idx", 0)),
+        project_type=p.get("project_type"), draft_id=str(p.get("draft_id") or ""),
+        client=decode_answers(p.get("client", {})),
+        answers={str(k): decode_answers(v) for k, v in (p.get("answers") or {}).items()},
+        versions={str(k): int(v) for k, v in (p.get("versions") or {}).items()},
+        saved_at=str(p.get("saved_at") or ""),
+    )
+    if current_for_key:
+        for key in list(state.answers):
+            current = current_for_key(key)
+            if current is None:
+                del state.answers[key]
+                continue
+            state.answers[key], dropped = migrate_answers(state.answers[key], state.versions.get(key), current,
+                                                          validate_all)
+            if dropped:
+                log.info("draft migrated %s v%s→v%s, dropped %s", key, state.versions.get(key),
+                         current.version, dropped)
+            state.dropped += dropped
+            state.versions[key] = current.version
+    return state
+
+
+def parse_browser_draft(raw: Any, current_for_key: Callable[[str], Questionnaire | None] | None = None,
+                        client_qn: Questionnaire | None = None) -> DraftState | None:
+    """Validate a draft read back from the browser. Returns None for anything unexpected:
+    wrong type, oversize, bad JSON, unknown schema, expired, or malformed fields."""
+    import json
+
+    if not isinstance(raw, str) or not raw or len(raw.encode("utf-8")) > MAX_BROWSER_DRAFT_BYTES:
+        return None
+    try:
+        p = json.loads(raw)
+        if not isinstance(p, dict) or p.get("schema") != SCHEMA:
+            return None
+        if dt.datetime.fromisoformat(p["expires_at"]) <= dt.datetime.now(dt.timezone.utc):
+            return None
+        if not isinstance(p.get("client"), dict) or not isinstance(p.get("answers", {}), dict):
+            return None
+        state = state_from_payload(p, current_for_key, validate_all=True)
+    except Exception:
+        return None
+    if client_qn is not None:  # client answers go through the same filter
+        state.client, dropped = migrate_answers(state.client, None, client_qn, validate_all=True)
+        state.dropped += dropped
+    return state
+
+
 class DraftService:
     def __init__(self, repo: Repository, retention_days: int = 30):
         self.repo, self.retention_days = repo, retention_days
 
     def save(self, token: str, state: DraftState, current_key: str | None = None) -> None:
-        expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=self.retention_days)
-        payload = {
-            "step": state.step, "section_idx": state.section_idx, "project_type": state.project_type,
-            "draft_id": state.draft_id, "client": encode_answers(state.client),
-            "answers": {k: encode_answers(v) for k, v in state.answers.items()},
-            "versions": state.versions,
-        }
+        payload = payload_from_state(state, self.retention_days)
+        expires = dt.datetime.fromisoformat(payload["expires_at"])
         self.repo.save_draft(token_hash(token), {
             "project_type": state.project_type,
             "questionnaire_key": current_key,
@@ -137,26 +208,7 @@ class DraftService:
         row = self.repo.get_draft(token_hash(token))
         if not row:
             return None
-        p = row["payload"]
-        state = DraftState(
-            step=int(p.get("step", 1)), section_idx=int(p.get("section_idx", 0)),
-            project_type=p.get("project_type"), draft_id=p.get("draft_id") or "",
-            client=decode_answers(p.get("client", {})),
-            answers={k: decode_answers(v) for k, v in (p.get("answers") or {}).items()},
-            versions={k: int(v) for k, v in (p.get("versions") or {}).items()},
-        )
-        if current_for_key:
-            for key in list(state.answers):
-                current = current_for_key(key)
-                if current is None:
-                    continue
-                state.answers[key], dropped = migrate_answers(state.answers[key], state.versions.get(key), current)
-                if dropped:
-                    log.info("draft migrated %s v%s→v%s, dropped %s", key, state.versions.get(key),
-                             current.version, dropped)
-                state.dropped += dropped
-                state.versions[key] = current.version
-        return state
+        return state_from_payload(row["payload"], current_for_key)
 
     def delete(self, token: str) -> None:
         if looks_like_token(token):

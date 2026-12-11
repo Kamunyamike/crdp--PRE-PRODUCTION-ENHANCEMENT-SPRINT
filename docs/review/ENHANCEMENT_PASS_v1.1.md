@@ -1,5 +1,11 @@
 # CRDP v1.1 — Pre-Deployment Enhancement Pass
 
+> ⚠️ **Superseded by [DEPLOYMENT_READINESS_V2.md](DEPLOYMENT_READINESS_V2.md)** (release 1.2.0, score 87/100).
+> The follow-up sprint aligned the v2 questions to the sprint brief's exact wording and structure
+> (e.g. Yes/No + three % fields for discount limits; 16% / 0% / Mixed Rates / Not Sure for VAT; UTC
+> added to time zones) and made **browser storage** the default for drafts. The server resume-link
+> mode described below remains available as `DRAFT_STORAGE=server`. Kept for the record.
+
 | | |
 |---|---|
 | **Date** | 11 December 2026 |

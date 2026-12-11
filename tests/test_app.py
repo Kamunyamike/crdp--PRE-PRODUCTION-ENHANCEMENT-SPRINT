@@ -17,8 +17,19 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SQLITE_PATH", str(tmp_path / "app.sqlite3"))
     monkeypatch.setenv("LOCAL_STORAGE_DIR", str(tmp_path / "storage"))
     monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    monkeypatch.setenv("CRDP_FAKE_BROWSER_STORAGE", "1")   # AppTest can't run JS; simulate one browser
+    monkeypatch.delenv("DRAFT_STORAGE", raising=False)      # default mode: browser
+    from crdp.ui import browser_storage
+    browser_storage.fake_store_clear()
     st.cache_resource.clear()
     yield
+    st.cache_resource.clear()
+    browser_storage.fake_store_clear()
+
+
+@pytest.fixture
+def server_drafts(monkeypatch):
+    monkeypatch.setenv("DRAFT_STORAGE", "server")
     st.cache_resource.clear()
 
 
@@ -195,7 +206,7 @@ def test_honeypot_blocks_submission_end_to_end():
     assert not at.success
 
 
-def test_draft_resumes_after_refresh():
+def test_draft_resumes_after_refresh(server_drafts):
     at = AppTest.from_file(APP, default_timeout=60).run()
     _fill_client(at)
     at.button(key="nav_client_next").click().run()
@@ -219,7 +230,7 @@ def test_draft_resumes_after_refresh():
     assert next(t for t in fresh.text_input if t.label.startswith("Business Name")).value == "Susan Beauty"
 
 
-def test_unknown_resume_link_starts_fresh():
+def test_unknown_resume_link_starts_fresh(server_drafts):
     at = AppTest.from_file(APP, default_timeout=60)
     at.query_params["resume"] = "Q" * 32
     at.run()
@@ -228,7 +239,7 @@ def test_unknown_resume_link_starts_fresh():
     assert "resume" not in at.query_params
 
 
-def test_draft_deleted_after_submit():
+def test_draft_deleted_after_submit(server_drafts):
     at = AppTest.from_file(APP, default_timeout=60).run()
     _to_questionnaire(at)
     token = at.query_params.get("resume")

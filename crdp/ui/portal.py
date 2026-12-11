@@ -30,7 +30,14 @@ from ..services import (
     SubmissionThrottled,
     SubmissionValidationError,
 )
-from ..services.drafts import TOKEN_PARAM, encode_answers, new_token
+from ..services.drafts import (
+    TOKEN_PARAM,
+    encode_answers,
+    new_token,
+    parse_browser_draft,
+    payload_from_state,
+)
+from . import browser_storage
 from ..services.submission_service import _currency_context
 from .common import client_identity, get_container, portal_state, reset_portal, session_id
 
@@ -74,8 +81,10 @@ def _go(step: int, **updates: Any) -> None:
     state = portal_state()
     state["step"] = step
     state.update(updates)
-    _autosave(get_container(), state)
-    st.rerun()
+    c = get_container()
+    if c.settings.draft_storage == "server":
+        _autosave(c, state)
+    st.rerun()  # browser-mode drafts are written by _local_sync at the end of the next run
 
 
 # ---------------------------------------------------------------------------- drafts (save & resume)
@@ -190,6 +199,124 @@ def _draft_notice(state: dict[str, Any]) -> None:
                    "see your answers. Drafts are kept for 30 days. Uploaded files are not saved in drafts; "
                    "attach them before you submit.")
         st.code(link, language=None)
+
+
+# ---------------------------------------------------------------------------- drafts in the browser
+def _has_input(answers: dict[str, Any]) -> bool:
+    """True once the client has typed or chosen something (empty widgets store "", None, [] or False)."""
+    return any(v not in (None, "", [], {}, False) for k, v in answers.items() if not str(k).endswith("__other"))
+
+
+def _draft_eligible(state: dict[str, Any]) -> bool:
+    """Drafts start after step 1 (where consent is given) and stop once submitted."""
+    return state["step"] in (2, 3, 4) and bool(state["client"]) and not state.get("result")
+
+
+def _local_sync(c: Container, state: dict[str, Any]) -> None:
+    """End of every run in browser mode: write the draft if it changed, apply a pending clear,
+    and notice a draft left from an earlier visit."""
+    op = st.session_state.pop("crdp_ls_pending_op", "none")
+    payload = None
+    if op != "clear" and _draft_eligible(state):
+        ds = _draft_state(c, state)
+        fingerprint = hashlib.sha256(json.dumps(
+            [ds.step, ds.section_idx, ds.project_type, encode_answers(ds.client),
+             {k: encode_answers(v) for k, v in ds.answers.items()}], sort_keys=True, default=str).encode()
+        ).hexdigest()
+        if fingerprint != state.get("local_fp"):
+            op = "save"
+            payload = json.dumps(payload_from_state(ds, c.settings.draft_retention_days), default=str)
+            state["local_fp"] = fingerprint
+    if op in ("save", "clear"):
+        st.session_state["crdp_ls_decided"] = True  # the stored draft from page load is now superseded
+    initial = browser_storage.sync(op, payload)
+
+    if not initial or st.session_state.get("crdp_ls_decided") or "crdp_ls_pending" in st.session_state:
+        return
+    if state["step"] != 1 or _has_input(state["client"]) or state.get("result"):
+        st.session_state["crdp_ls_decided"] = True  # already working on something new
+        return
+    ds = parse_browser_draft(initial, c.current_questionnaire_for_key, c.client_questionnaire())
+    if ds is None:  # expired, tampered or from an incompatible format: remove it quietly
+        st.session_state["crdp_ls_decided"] = True
+        st.session_state["crdp_ls_pending_op"] = "clear"
+        st.rerun()  # apply the clear now rather than on the visitor's next interaction
+    st.session_state["crdp_ls_pending"] = ds
+    st.rerun()  # show the Resume / Discard prompt at the top of the page
+
+
+def _resume_local(c: Container) -> None:
+    ds = st.session_state.pop("crdp_ls_pending", None)
+    st.session_state["crdp_ls_decided"] = True
+    if ds is None:
+        return
+    reset_portal()
+    state = portal_state()
+    known = {p.key for p in c.project_types}
+    state.update({
+        "client": ds.client, "answers": ds.answers,
+        "project_type": ds.project_type if ds.project_type in known else None,
+        "section_idx": ds.section_idx, "draft_id": ds.draft_id or state["draft_id"],
+        "step": ds.step if ds.step in (2, 3, 4) else 2, "local_fp": None,
+    })
+    if state["step"] >= 3 and not state["project_type"]:
+        state["step"] = 2
+    if ds.dropped:
+        st.session_state["crdp_info"] = (
+            f"Welcome back! We've updated the questionnaire since you started, so {len(ds.dropped)} earlier "
+            "answer(s) need to be given again. Everything else has been kept.")
+    else:
+        st.session_state["crdp_info"] = "Welcome back! Your draft has been restored."
+
+
+def _discard_local(restart: bool = False) -> None:
+    st.session_state.pop("crdp_ls_pending", None)
+    st.session_state["crdp_ls_decided"] = True
+    st.session_state["crdp_ls_pending_op"] = "clear"
+    if restart:
+        reset_portal()
+    st.session_state["crdp_info"] = "Draft discarded. You're starting a new submission."
+
+
+def _local_draft_prompt(c: Container) -> None:
+    ds = st.session_state.get("crdp_ls_pending")
+    if ds is None or st.session_state.get("crdp_ls_decided"):
+        return
+    with st.container(border=True):
+        st.markdown("#### 💾 You have an unfinished draft")
+        business = escape(str(ds.client.get("business_name") or "your business"))
+        where = "Client information"
+        if ds.project_type:
+            try:
+                where = c.project_type(ds.project_type).label
+            except KeyError:
+                pass
+        saved = ""
+        if ds.saved_at:
+            try:
+                import datetime as _dt
+                saved = _dt.datetime.fromisoformat(ds.saved_at).strftime(" · last saved %d %b %Y, %H:%M UTC")
+            except ValueError:
+                saved = ""
+        st.markdown(f"<span class='crdp-help'>{business} · {escape(where)}{escape(saved)}</span>",
+                    unsafe_allow_html=True)
+        b1, b2, _ = st.columns([2, 2, 3])
+        b1.button("Resume Previous Draft", type="primary", key="ls_resume", on_click=_resume_local, args=(c,),
+                  use_container_width=True)
+        b2.button("Discard Draft", key="ls_discard", on_click=_discard_local, use_container_width=True)
+        st.caption("Drafts are saved only in this browser on this device. Starting a new submission "
+                   "replaces the draft. On a shared computer, discard it when you're done.")
+
+
+def _local_draft_notice(state: dict[str, Any]) -> None:
+    if not _draft_eligible(state):
+        return
+    with st.expander("💾 Your progress is saved in this browser", expanded=False):
+        st.caption("If you refresh or close this page, come back on this device and choose "
+                   "**Resume Previous Draft**. Uploaded files are not saved in drafts; attach them before "
+                   "you submit. On a shared computer, discard the draft when you're done.")
+        st.button("Discard Draft and start over", key="ls_discard_inline", on_click=_discard_local,
+                  kwargs={"restart": True})
 
 
 # ---------------------------------------------------------------------------- step 1
@@ -389,6 +516,8 @@ def _submit(c: Container, state: dict[str, Any], qn: Questionnaire) -> None:
         state["draft_token"] = None
     if TOKEN_PARAM in st.query_params:
         del st.query_params[TOKEN_PARAM]
+    if c.settings.draft_storage == "browser":
+        st.session_state["crdp_ls_pending_op"] = "clear"
     state["result"] = {
         "reference": result.submission.get("reference_code"),
         "business": result.submission.get("business_name"),
@@ -429,7 +558,9 @@ def _step_done(c: Container, state: dict[str, Any]) -> None:
 
 # ---------------------------------------------------------------------------- entry
 def render(c: Container) -> None:
-    _maybe_resume(c)
+    mode = c.settings.draft_storage
+    if mode == "server":
+        _maybe_resume(c)
     state = portal_state()
     st.title("Client Requirements Discovery")
     st.caption(f"{c.settings.org_name} · Tell us what you need — it takes about 10–15 minutes.")
@@ -447,9 +578,16 @@ def render(c: Container) -> None:
     if step >= 3 and not state["project_type"]:
         step = state["step"] = 2
 
-    _draft_notice(state)
+    if mode == "browser":
+        _local_draft_prompt(c)
+        _local_draft_notice(state)
+    elif mode == "server":
+        _draft_notice(state)
     {1: _step_client, 2: _step_project_type, 3: _step_questionnaire,
      4: _step_review, 6: _step_done}.get(step, _step_client)(c, state)
-    _autosave(c, state)  # widget edits (navigation saves via _go)
-    if state["step"] in (2, 3, 4):
-        _ensure_token_in_url(state, completed_run=True)
+    if mode == "browser":
+        _local_sync(c, state)
+    elif mode == "server":
+        _autosave(c, state)  # widget edits (navigation saves via _go)
+        if state["step"] in (2, 3, 4):
+            _ensure_token_in_url(state, completed_run=True)

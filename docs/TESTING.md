@@ -16,6 +16,7 @@ folder, and UI tests use Streamlit's built-in `AppTest` runner.
 | `tests/test_questionnaires.py` | Every questionnaire file loads; catalog is valid; **version lock** (content changed without version bump fails); Inventory covers sections A–M; every question type is used |
 | `tests/test_services.py` | Full submission (answers, files, reports, history, audit, definition snapshot), idempotency, server-side validation, hidden-answer pruning, fallback questionnaire, old-submission compatibility, workflow transitions and conflicts, CSV/Excel/export-all columns, formula-injection guard, filters, password/lockout/timeout, input sanitising, storage path traversal |
 | `tests/test_audit_fixes.py` | Regression tests for audit findings: HTML escaping (SEC-01), Supabase pagination past the 1,000-row cap (DB-01), required matrix rows (QA-01), export formula guard vs phone numbers (EXP-01) |
+| `tests/test_sprint_v2.py` | Sprint brief: exact v2 wording/options (costing, time zone, discount limits 0–100, VAT exemptions, VAT rates), explicit storage of new answers; browser-draft payload round trip and **untrusted-input rejection** (size, JSON, schema, expiry, tampered values); **draft save (browser only, no DB rows), resume, discard, discard while filling, cleared after submit, corrupt draft removed**; rate limit default 5/hour; honeypot rejected and logged; **double-click race → one submission** |
 | `tests/test_v11_enhancements.py` | Inventory v2 questions and logic; **v1 submissions readable after v2 release** (labels, export, PDF, snapshot rebuild, mixed-version export); draft encode/save/load/delete, token never stored, malformed tokens, expiry, v1→v2 draft migration; honeypot; per-client, global and per-email throttles; retries never throttled; public-IP-only client identity |
 | `tests/test_app.py` | End-to-end client journey through all 13 Inventory sections → submit → downloads; live conditional reveal; currency label; answers survive navigation; admin login, wrong password, lockout; router |
 
@@ -40,9 +41,11 @@ Run a subset: `pytest tests/test_engine.py -q`, or one test: `pytest -k chained 
 - [ ] Double-clicking Submit creates only one submission.
 - [ ] Mobile width (≈390 px) is usable.
 
-**Save & resume / spam (v1.1)**
-- [ ] After step 1 the address contains `?resume=…`; refreshing restores answers with "Welcome back!".
-- [ ] The resume link opens the draft in another browser; after submitting, the link says it has expired.
+**Drafts / spam**
+- [ ] After step 1, refreshing shows "You have an unfinished draft" → **Resume Previous Draft** restores answers.
+- [ ] Closing the tab and reopening the portal shows the prompt; **Discard Draft** removes it for good.
+- [ ] With Wi-Fi off for a few seconds and back on, no answers are lost.
+- [ ] No rows appear in Supabase until the final submit (browser mode).
 - [ ] The honeypot field is not visible or reachable with the mouse.
 - [ ] A 4th submission from the same email within 24 h is politely refused.
 
